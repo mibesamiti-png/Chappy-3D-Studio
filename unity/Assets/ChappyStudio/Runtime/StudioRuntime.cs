@@ -29,6 +29,8 @@ namespace ChappyStudio
         private string boneFilter = "";
         private Vector2 boneScroll;
         private string roomPath = "", characterPath = "", status = "Demo ready. Load your own local GLB / VRM files.";
+        // These committed references are deliberately separate from editable path text fields.
+        private string roomSourcePath = "", characterSourcePath = "";
         private string lastCapture = "";
         private Vector2 scroll;
         private float yaw = 22f, pitch = 14f, distance = 7f, targetHeight = 1.15f, fov = 42f;
@@ -81,11 +83,15 @@ namespace ChappyStudio
 
         private Material Tint(Color color)
         {
+            if (demoTintCache.TryGetValue(color, out Material existing) && existing != null) return existing;
             Material material = new Material(demoMaterial);
             material.color = color;
             demoMaterials.Add(material);
+            demoTintCache[color] = material;
             return material;
         }
+
+        private readonly Dictionary<Color, Material> demoTintCache = new Dictionary<Color, Material>();
 
         private GameObject Part(string name, Transform parent, PrimitiveType type, Vector3 at,
             Vector3 scale, Material material)
@@ -112,9 +118,20 @@ namespace ChappyStudio
         // Original synthetic geometry; no external character or room assets.
         private void CreateDemo()
         {
-            loadedRoom = new GameObject("Studio room (demo)");
+            loadedRoom = CreateDemoRoom();
             loadedRoom.transform.SetParent(roomSlot.transform, false);
-            Transform room = loadedRoom.transform;
+            loadedRoom.SetActive(true);
+            loadedCharacter = CreateDemoCharacter(out var list);
+            loadedCharacter.transform.SetParent(characterSlot.transform, false);
+            loadedCharacter.SetActive(true);
+            SetBones(list);
+        }
+
+        private GameObject CreateDemoRoom()
+        {
+            var root = new GameObject("Studio room (demo)");
+            root.SetActive(false);
+            Transform room = root.transform;
             Material floor = Tint(new Color(0.60f, 0.46f, 0.34f));
             Material wall = Tint(new Color(0.85f, 0.83f, 0.77f));
             Material teal = Tint(new Color(0.18f, 0.47f, 0.48f));
@@ -126,16 +143,20 @@ namespace ChappyStudio
             Part("Bench back", room, PrimitiveType.Cube, new Vector3(1.8f, 0.85f, 2.12f), new Vector3(2.2f, 0.7f, 0.2f), teal);
             for (int x = -1; x <= 1; x += 2)
                 Part("Bench leg", room, PrimitiveType.Cube, new Vector3(1.8f + 0.85f * x, 0.15f, 1.75f), new Vector3(0.15f, 0.3f, 0.6f), floor);
+            return root;
+        }
 
-            loadedCharacter = new GameObject("Geometric mannequin (demo)");
-            loadedCharacter.transform.SetParent(characterSlot.transform, false);
+        private GameObject CreateDemoCharacter(out List<Transform> list)
+        {
+            var root = new GameObject("Geometric mannequin (demo)");
+            root.SetActive(false);
             Material body = Tint(new Color(0.80f, 0.43f, 0.23f));
             Material joints = Tint(new Color(0.21f, 0.27f, 0.34f));
-            Transform torso = Joint("Torso", loadedCharacter.transform, new Vector3(0, 1.05f, 0));
+            Transform torso = Joint("Torso", root.transform, new Vector3(0, 1.05f, 0));
             Part("Body", torso, PrimitiveType.Capsule, new Vector3(0, 0.18f, 0), new Vector3(0.68f, 0.53f, 0.48f), body);
             Transform head = Joint("Head", torso, new Vector3(0, 0.85f, 0));
             Part("Head mesh", head, PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.58f, body);
-            var list = new List<Transform> { torso, head };
+            list = new List<Transform> { torso, head };
             for (int side = -1; side <= 1; side += 2)
             {
                 string prefix = side < 0 ? "Left " : "Right ";
@@ -151,7 +172,7 @@ namespace ChappyStudio
                 Part("Foot", knee, PrimitiveType.Cube, new Vector3(0, -0.42f, -0.08f), new Vector3(0.25f, 0.15f, 0.38f), joints);
                 list.AddRange(new[] { shoulder, elbow, hip, knee });
             }
-            SetBones(list);
+            return root;
         }
 
         private void SetBones(IEnumerable<Transform> source)
@@ -178,19 +199,38 @@ namespace ChappyStudio
                 .Distinct().ToList();
         }
 
-        private async Task LoadModel(string input, bool character)
+        private sealed class ModelCandidate
         {
-            if (importing) return;
-            importing = true;
+            public GameObject root;
+            public List<Transform> rig;
+            public string sourcePath;
+        }
+
+        private static string NormalizeModelPath(string input, bool character)
+        {
+            string path = Path.GetFullPath((input ?? "").Trim().Trim('"'));
+            string extension = Path.GetExtension(path).ToLowerInvariant();
+            if (extension != ".glb" && !(character && extension == ".vrm"))
+                throw new InvalidOperationException(character ? "Choose a local .vrm or rigged .glb." : "Choose a local .glb.");
+            if (!File.Exists(path)) throw new FileNotFoundException("Model file not found: " + Path.GetFileName(path));
+            return path;
+        }
+
+        private static void DiscardModel(GameObject root)
+        {
+            if (root == null) return;
+            root.SetActive(false);
+            Destroy(root);
+        }
+
+        // Stage an inactive candidate. Validation does not touch either current slot.
+        private async Task<ModelCandidate> StageModel(string input, bool character)
+        {
             GameObject candidate = null;
             try
             {
-                string path = Path.GetFullPath(input.Trim().Trim('"'));
+                string path = NormalizeModelPath(input, character);
                 string extension = Path.GetExtension(path).ToLowerInvariant();
-                if (extension != ".glb" && !(character && extension == ".vrm"))
-                    throw new InvalidOperationException(character ? "Choose a local .vrm or rigged .glb." : "Choose a local .glb.");
-                if (!File.Exists(path)) throw new FileNotFoundException("Model file not found.");
-                status = "Loading model...";
                 if (extension == ".vrm")
                 {
                     // Raw skeleton editing for this pilot; no normalized control rig
@@ -210,6 +250,7 @@ namespace ChappyStudio
                 }
                 if (candidate == null || candidate.GetComponentsInChildren<Renderer>(true).Length == 0)
                     throw new InvalidOperationException("The imported model contains no renderer.");
+                candidate.SetActive(false);
 
                 // Imported cameras/lights must not replace the studio camera or lighting.
                 foreach (Camera camera in candidate.GetComponentsInChildren<Camera>(true)) camera.enabled = false;
@@ -219,29 +260,50 @@ namespace ChappyStudio
                 // Reject a character with no poseable skin instead of destroying the current subject.
                 if (character && newBones.Count == 0)
                     throw new InvalidOperationException("No supported skin bones were found; the current character is retained.");
-
-                GameObject slot = character ? characterSlot : roomSlot;
-                candidate.transform.SetParent(slot.transform, false);
                 candidate.name = Path.GetFileName(path);
+                var result = new ModelCandidate { root = candidate, rig = newBones, sourcePath = path };
+                candidate = null; // Caller owns the staged candidate.
+                return result;
+            }
+            catch { DiscardModel(candidate); throw; }
+        }
+
+        private async Task LoadModel(string input, bool character)
+        {
+            if (importing) return;
+            importing = true;
+            ModelCandidate candidate = null;
+            try
+            {
+                status = "Loading model...";
+                candidate = await StageModel(input, character);
+                GameObject slot = character ? characterSlot : roomSlot;
+                candidate.root.transform.SetParent(slot.transform, false);
                 if (character)
                 {
-                    if (loadedCharacter != null) { loadedCharacter.SetActive(false); Destroy(loadedCharacter); }
-                    loadedCharacter = candidate;
-                    SetBones(newBones);
+                    var previous = loadedCharacter;
+                    loadedCharacter = candidate.root;
+                    SetBones(candidate.rig);
+                    characterPath = characterSourcePath = candidate.sourcePath;
                     selectedSlot = 1;
+                    loadedCharacter.SetActive(true);
+                    DiscardModel(previous);
                 }
                 else
                 {
-                    if (loadedRoom != null) { loadedRoom.SetActive(false); Destroy(loadedRoom); }
-                    loadedRoom = candidate;
+                    var previous = loadedRoom;
+                    loadedRoom = candidate.root;
+                    roomPath = roomSourcePath = candidate.sourcePath;
                     selectedSlot = 0;
+                    loadedRoom.SetActive(true);
+                    DiscardModel(previous);
                 }
-                candidate = null; // Ownership transferred only after the successful import.
+                candidate = null;
                 status = character ? "Character loaded: " + bones.Count + " skin bones." : "Room loaded independently.";
             }
             catch (Exception ex)
             {
-                if (candidate != null) { candidate.SetActive(false); Destroy(candidate); }
+                if (candidate != null) DiscardModel(candidate.root);
                 status = "Import failed: " + ex.Message;
                 Debug.LogWarning(ex.Message);
             }
@@ -492,6 +554,7 @@ namespace ChappyStudio
             float scale = Slider("Scale", slot.localScale.x, 0.1f, 4f);
             slot.localScale = Vector3.one * scale;
             if (GUILayout.Button("Reset placement")) { slot.localPosition = Vector3.zero; slot.localRotation = Quaternion.identity; slot.localScale = Vector3.one; }
+            DrawSavedSceneControls();
         }
 
         private void DrawPoseControls()

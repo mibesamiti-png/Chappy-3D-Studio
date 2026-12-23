@@ -72,6 +72,8 @@ namespace ChappyStudio
                 status = "Running phase 0 smoke checks...";
                 Check(report, SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null, "real graphics device");
                 Check(report, loadedRoom != null && loadedCharacter != null && bones.Count == 10, "built-in demo initialized");
+                string sceneFolder = Path.Combine(output, "scenes");
+                string demoSceneFile = SaveSceneFile("Demo scene", sceneFolder);
 
                 var demoCharacter = loadedCharacter;
                 roomPath = Path.Combine(fixtures, "studio-room.glb");
@@ -133,6 +135,73 @@ namespace ChappyStudio
                 LoadPosePreset(presetPath);
                 Check(report, joint >= 0 && poseAngles[joint] == new Vector3(0, 0, 35), "saved pose restored after model reimport");
 
+                // Save the real committed paths, not an unsubmitted edit in a path field.
+                roomSlot.transform.localPosition = new Vector3(0.3f, 0.1f, -0.4f);
+                roomSlot.transform.localRotation = Quaternion.Euler(0, 23, 0);
+                roomSlot.transform.localScale = Vector3.one * 0.9f;
+                roomSlot.SetActive(false);
+                characterSlot.transform.localPosition = new Vector3(0.4f, 0.03f, 0.25f);
+                characterSlot.transform.localRotation = Quaternion.Euler(0, -20, 0);
+                characterSlot.transform.localScale = Vector3.one * 1.1f;
+                targetX = 0.25f; targetHeight = 1.5f; targetZ = -0.1f;
+                yaw = 35; pitch = 22; distance = 4.75f; fov = 51;
+                lightYaw = -55; lightIntensity = 2.1f; orthographic = true; transparent = true; outputPreset = 3;
+                roomPath = "unsubmitted-room-path.glb";
+                string sceneFile = SaveSceneFile("Synthetic full scene", sceneFolder);
+                var saved = ReadSceneFile(sceneFile, true);
+                Check(report, saved.room.sourcePath == roomSourcePath && saved.character.sourcePath == characterSourcePath &&
+                    saved.room.sourcePath != roomPath, "scene uses committed model references");
+                roomSlot.SetActive(true);
+                roomSlot.transform.localPosition = characterSlot.transform.localPosition = Vector3.zero;
+                roomSlot.transform.localRotation = characterSlot.transform.localRotation = Quaternion.identity;
+                roomSlot.transform.localScale = characterSlot.transform.localScale = Vector3.one;
+                poseAngles[joint] = Vector3.zero;
+                targetX = targetZ = 0; targetHeight = 1; yaw = 0; pitch = 0; distance = 7; fov = 42;
+                lightYaw = 0; lightIntensity = 1; orthographic = false; transparent = false; outputPreset = 0;
+                await LoadSceneFile(sceneFile);
+                Check(report, loadedRoom != room && loadedCharacter != character && loadedRoom.name == "studio-room.glb" &&
+                    loadedCharacter.name == "studio-robot.glb", "scene reimports both referenced models");
+                room = loadedRoom; character = loadedCharacter;
+                joint = bones.FindIndex(b => b.name == "LeftUpperArm");
+                Check(report, roomSlot.transform.localPosition == saved.room.position && !roomSlot.activeSelf &&
+                    Mathf.Abs(roomSlot.transform.localScale.x - saved.room.scale) < 0.0001f &&
+                    Quaternion.Angle(roomSlot.transform.localRotation, Quaternion.Euler(0, saved.room.rotationY, 0)) < 0.1f &&
+                    characterSlot.transform.localPosition == saved.character.position && characterSlot.activeSelf &&
+                    Mathf.Abs(characterSlot.transform.localScale.x - saved.character.scale) < 0.0001f &&
+                    Quaternion.Angle(characterSlot.transform.localRotation, Quaternion.Euler(0, saved.character.rotationY, 0)) < 0.1f,
+                    "scene restores independent slot placements and visibility");
+                Check(report, joint >= 0 && poseAngles[joint] == new Vector3(0, 0, 35), "scene restores embedded pose");
+                Check(report, new Vector3(targetX, targetHeight, targetZ) == saved.camera.target && yaw == saved.camera.yaw &&
+                    pitch == saved.camera.pitch && distance == saved.camera.distance && fov == saved.camera.fov &&
+                    lightYaw == saved.camera.lightYaw && lightIntensity == saved.camera.lightIntensity &&
+                    orthographic && transparent && outputPreset == 3, "scene restores camera light and photo settings");
+
+                var missingAsset = ReadSceneFile(sceneFile, false);
+                missingAsset.character.sourcePath = Path.Combine(output, "missing-character.glb");
+                string missingScene = Path.Combine(sceneFolder, "missing-asset.json");
+                File.WriteAllText(missingScene, JsonUtility.ToJson(missingAsset, true));
+                bool missingRejected = false;
+                try { await LoadSceneFile(missingScene); }
+                catch (FileNotFoundException) { missingRejected = true; }
+                Check(report, missingRejected && loadedRoom == room && loadedCharacter == character &&
+                    !roomSlot.activeSelf && poseAngles[joint] == new Vector3(0, 0, 35), "missing scene asset leaves live scene untouched");
+
+                var incompatible = ReadSceneFile(sceneFile, true);
+                incompatible.pose.bones[0].id += "/incompatible";
+                string incompatibleScene = Path.Combine(sceneFolder, "incompatible-rig.json");
+                File.WriteAllText(incompatibleScene, JsonUtility.ToJson(incompatible, true));
+                bool incompatibleRejected = false;
+                try { await LoadSceneFile(incompatibleScene); }
+                catch (InvalidOperationException ex) { incompatibleRejected = ex.Message.StartsWith("Skeleton does not match"); }
+                Check(report, incompatibleRejected && loadedRoom == room && loadedCharacter == character &&
+                    !roomSlot.activeSelf && cameraSettingsMatch(saved.camera), "staged scene rejected for incompatible pose without replacing either live slot");
+
+                roomSlot.SetActive(true);
+                roomSlot.transform.localPosition = characterSlot.transform.localPosition = Vector3.zero;
+                roomSlot.transform.localRotation = characterSlot.transform.localRotation = Quaternion.identity;
+                roomSlot.transform.localScale = characterSlot.transform.localScale = Vector3.one;
+                lightYaw = -35; lightIntensity = 1.15f; fov = 42;
+
                 await LoadModel(roomPath, true);
                 Check(report, loadedCharacter == character && loadedRoom == room && status.StartsWith("Import failed:"),
                     "unskinned character rejected without replacing scene");
@@ -168,6 +237,11 @@ namespace ChappyStudio
                 Check(report, photoCamera.orthographic && Mathf.Abs(photoCamera.aspect - 1f) < 0.001f,
                     "camera projection and square aspect changed");
                 CaptureAndCheck(report, output, true);
+                await LoadSceneFile(demoSceneFile);
+                Check(report, string.IsNullOrEmpty(roomSourcePath) && string.IsNullOrEmpty(characterSourcePath) &&
+                    roomSlot.activeSelf && characterSlot.activeSelf && bones.Count == 10 &&
+                    loadedRoom.name == "Studio room (demo)" && loadedCharacter.name == "Geometric mannequin (demo)",
+                    "scene restores built-in demo without external files");
                 report.result = "PASS";
                 status = "Smoke checks passed: " + report.checks.Count + ". Report: " + reportPath;
             }
@@ -196,6 +270,11 @@ namespace ChappyStudio
                     p.x >= 0.08f && p.x <= 0.92f && p.y >= 0.08f && p.y <= 0.92f;
             });
         }
+
+        private bool cameraSettingsMatch(SceneCameraData saved) =>
+            new Vector3(targetX, targetHeight, targetZ) == saved.target && yaw == saved.yaw && pitch == saved.pitch &&
+            distance == saved.distance && fov == saved.fov && lightYaw == saved.lightYaw && lightIntensity == saved.lightIntensity &&
+            orthographic == saved.orthographic && transparent == saved.transparent && outputPreset == saved.outputPreset;
 
         private async Task<int> RunLocalRoomSmoke(string path, string output)
         {

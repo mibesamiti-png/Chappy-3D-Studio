@@ -46,7 +46,12 @@ namespace ChappyStudio
         private string PoseBoneId(Transform bone)
         {
             if (bone == null || loadedCharacter == null) throw new InvalidOperationException("The rig is unavailable.");
-            Transform root = loadedCharacter.transform;
+            return PoseBoneId(loadedCharacter.transform, bone);
+        }
+
+        private static string PoseBoneId(Transform root, Transform bone)
+        {
+            if (root == null || bone == null) throw new InvalidOperationException("The rig is unavailable.");
             var elements = new List<string>();
             for (Transform current = bone; current != root; current = current.parent)
             {
@@ -113,7 +118,18 @@ namespace ChappyStudio
         private void LoadPosePreset(string path)
         {
             var data = ReadPosePreset(path);
-            if (data.bones.Length != bones.Count || restRotations.Count != bones.Count || poseAngles.Count != bones.Count)
+            if (poseAngles.Count != bones.Count) throw new InvalidOperationException("The live pose is invalid.");
+            var proposed = ValidatePoseForRig(data, loadedCharacter.transform, bones, restRotations);
+            // Only change the live pose after every bone has matched; a failed load is non-destructive.
+            for (int i = 0; i < proposed.Length; i++) poseAngles[i] = proposed[i];
+            ApplyPose();
+        }
+
+        private static Vector3[] ValidatePoseForRig(PosePresetData data, Transform root,
+            IReadOnlyList<Transform> rig, IReadOnlyList<Quaternion> rests)
+        {
+            if (data == null || data.schema != PoseSchema || data.bones == null || data.bones.Length != rig.Count ||
+                rig.Count == 0 || rests.Count != rig.Count)
                 throw new InvalidOperationException("Skeleton does not match this preset.");
             var entries = new Dictionary<string, PoseBoneData>(StringComparer.Ordinal);
             foreach (var b in data.bones)
@@ -122,18 +138,16 @@ namespace ChappyStudio
                     throw new InvalidOperationException("Invalid or duplicate bone in pose preset.");
                 entries.Add(b.id, b);
             }
-            var proposed = new Vector3[bones.Count];
+            var proposed = new Vector3[rig.Count];
             var liveIds = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < bones.Count; i++)
+            for (int i = 0; i < rig.Count; i++)
             {
-                string id = PoseBoneId(bones[i]);
-                if (!liveIds.Add(id) || !entries.TryGetValue(id, out var entry) || Quaternion.Angle(entry.rest, restRotations[i]) > 0.2f)
+                string id = PoseBoneId(root, rig[i]);
+                if (!liveIds.Add(id) || !entries.TryGetValue(id, out var entry) || !ValidRest(rests[i]) || Quaternion.Angle(entry.rest, rests[i]) > 0.2f)
                     throw new InvalidOperationException("Skeleton does not match this preset (hierarchy or rest orientation).");
                 proposed[i] = entry.angles;
             }
-            // Only change the live pose after every bone has matched; a failed load is non-destructive.
-            for (int i = 0; i < proposed.Length; i++) poseAngles[i] = proposed[i];
-            ApplyPose();
+            return proposed;
         }
 
         private void RefreshPosePresets(string select = null)

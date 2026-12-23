@@ -1,0 +1,7 @@
+{
+    "result": "PASS",
+    "smokeReport": "smoke/unity-smoke-report.json",
+    "playerLog": "Player.log",
+    "exitCode": 0,
+    "error": ""
+}

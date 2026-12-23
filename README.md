@@ -2,7 +2,7 @@
 
 Blenderで制作した3D素材を配置・ポージング・撮影する専用スタジオ。
 
-**Status:** Phase 0 Editor compilation verified; runtime and Windows player validation pending (2026-12-23)
+**Status:** Phase 0 Editor runtime smoke PASS (26 checks); Windows player and VRM validation pending (2026-12-23)
 
 部屋・キャラクター・小物・ポーズ・カメラ・照明を個別に管理し、専門的な3DCG操作を必要とせず静止画を制作する。モデリングや動画編集は初期開発の対象外。
 
@@ -13,4 +13,4 @@ Blenderで制作した3D素材を配置・ポージング・撮影する専用�
 
 この開発候補ではUnity / C#、GLBおよびVRMの読み込み、簡易ポーズ・カメラ・静止画撮影を試作する。Blender検証用データは独自の合成素材から生成する。
 
-Unity Editor opens with a valid local license, and initial runtime compilation is verified. See the Phase 0 record for the interactive GLB/PNG smoke workflow and pending Windows/VRM checks.
+Unity Editor runtime smoke passed all 26 checks, including GLB imports, skin deformation and PNG rendering. See the Phase 0 record for evidence and pending Windows/VRM checks.

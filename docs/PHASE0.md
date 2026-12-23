@@ -1,6 +1,6 @@
 # Phase 0 — minimal shooting vertical slice
 
-Status as of 2026-12-23: **Unity Editor opened, initial demo scene visibly running; full runtime smoke pending**, not a verified player release.
+Status as of 2026-12-23: **Unity Editor runtime smoke PASS (26 checks, Direct3D 11)**; standalone Windows player and VRM validation pending.
 
 ## Implementation
 
@@ -40,17 +40,17 @@ The player exits with 0 on PASS, 1 on failed checks, or 2 for missing arguments.
 
 The prototype uses a simple English IMGUI with Scene, Pose, Camera and Photo tabs. Scene supports file selection (Editor picker or Windows player native dialog) and manual paths; Pose supports searching joint names; the preview supports right-drag orbit and mouse-wheel zoom. These new controls are compile-verified but still need direct interaction in Unity. Japanese UI, multiple characters, separate editing view, IK, expressions, save/reopen, and custom cameras are later work.
 
-## Manual acceptance checklist (Unity)
-All entries are pending until actual Unity runtime evidence is obtained.
+## Acceptance checklist (Unity)
+The 2026-12-23 interactive run passed [26 automated checks](evidence/phase0-editor-20261223/unity-smoke-report.json). Partial checks remain open when the smoke test covers only a subset of the requirement. See [evidence and scope](evidence/phase0-editor-20261223/README.md).
 
 - [x] Start demo and see original room and mannequin (interactive Editor screenshot on 2026-12-23).
-- [ ] Independently move, rotate, scale and hide room vs character.
-- [ ] Load fixture room GLB; room materials, scale and orientation appear correct.
-- [ ] Load fixture rigged character GLB, select a real joint, edit and reset its local pose.
+- [ ] Independently move, rotate, scale and hide room vs character (movement and visibility passed; rotation/scale UI not yet tested).
+- [x] Load synthetic fixture room GLB; room and its materials are visible with plausible dimensions/orientation in the captured image (not material or scale fidelity measurement).
+- [x] Load fixture rigged character GLB, select a real joint, edit and reset its local pose; actual skin deformation verified programmatically.
 - [ ] Import an authorized local VRM 1.0; verify skin, pose, textures and colors. A VRM 0.x migration is a candidate, not yet verified.
-- [ ] Invalid path or unskinned character produces an error and preserves the previous scene content.
-- [ ] Change framing, light and projection; capture PNG at selected resolution.
-- [ ] Hide the room and verify transparency in PNG.
+- [x] Invalid path or unskinned character produces an error and preserves the previous scene content.
+- [ ] Change framing, light and projection; capture PNG at selected resolution (framing, projection and two output sizes passed; interactive light edits pending).
+- [x] Hide the room and verify transparency in PNG.
 - [ ] Build Windows player and repeat the load/pose/capture workflow outside the Unity Editor.
 - [ ] Establish Unity CI build feasibility with appropriate license authorization (not configured).
 
@@ -59,9 +59,9 @@ All entries are pending until actual Unity runtime evidence is obtained.
 - Initial batch project creation exited 1 because no active license was available. The user then activated Unity Personal and opened the project in the interactive Editor; package restoration succeeded.
 - Initial Editor compilation failed with two CS0012 diagnostics (`IAwaitCaller` belongs to `UniGLTF.Utils`). The explicit runtime assembly references fixed it; the user reported reopening successfully, and Unity produced `Library/ScriptAssemblies/ChappyStudio.Runtime.dll`.
 - The initial room/mannequin rendered in interactive Editor Play mode. The first attempted smoke run did **not** execute: Editor.log explicitly reported an invalid 33-character GUID in `StudioSmoke.cs.meta`, so Unity ignored that source despite an earlier direct compiler probe.
-- Corrected the metadata to 32 hexadecimal characters with a MonoImporter section; added an Editor preflight that refuses to enter Play mode if the smoke method is absent from the compiled runtime assembly, and a CI metadata validator. Direct probes of the updated runtime and Editor menu with Unity 2022.3.22f1's bundled Roslyn and Unity-generated Bee references both exited 0. Metadata check passes locally. This doesn't establish that the refreshed Editor ingested the corrected script yet.
+- Corrected the metadata to 32 hexadecimal characters with a MonoImporter section; added an Editor preflight that refuses to enter Play mode if the smoke method is absent from the compiled runtime assembly, and a CI metadata validator. Direct probes of the updated runtime and Editor menu with Unity 2022.3.22f1's bundled Roslyn and Unity-generated Bee references both exited 0. Metadata check passes locally. The refreshed interactive Editor built the updated runtime assembly and successfully executed the full smoke runner.
 - A fresh unattended Windows build attempt still exited 199 after a 60-second IPC timeout communicating with the licensing client. This is distinct from the working interactive Editor license. The Windows player build is not verified.
-- Full Editor Play-mode smoke execution, PNG rendering, player build/run and VRM import are pending. No passing smoke report has been produced yet.
+- The interactive Editor smoke run at 17:23 JST passed 26 checks, rendered and decoded 1280x720 scene and 1080x1080 transparent-character PNGs, and reported `STUDIO_SMOKE_PASS`. Both captures were inspected; original synthetic geometry, room, robot, lighting and visible shadows appear. Player build/run, VRM import, and direct manual interaction with all new controls are pending.
 - No private asset or authentication token is committed. CI Unity licensing should be authorized separately; do not store credentials in files.
 
 ## References
@@ -71,4 +71,4 @@ All entries are pending until actual Unity runtime evidence is obtained.
 - [CBDK Blender smoke workflow](https://github.com/mibesamiti-png/Chappy-Blender-DevKit/blob/main/.github/workflows/blender-smoke.yml)
 - [GameCI Unity builder requirements](https://game.ci/docs/github/builder/)
 
-The immediate next step is an interactive Editor smoke run, followed by the standalone build and player smoke run. Keep the PR in draft until actual runtime evidence is available.
+The immediate next step is the standalone Windows build and player smoke run, followed by representative VRM testing. Keep the PR in draft until the player is verified.

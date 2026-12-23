@@ -99,6 +99,12 @@ The 2026-12-23 Windows standalone run passed [43 automated checks](evidence/phas
 - [CBDK Blender smoke workflow](https://github.com/mibesamiti-png/Chappy-Blender-DevKit/blob/main/.github/workflows/blender-smoke.yml)
 - [GameCI Unity builder requirements](https://game.ci/docs/github/builder/)
 
-The immediate next step is representative private room and rigged character testing, real VRM validation, and manual usability checks. Windows player build/run is verified; keep the PR in draft pending representative asset and usage validation.
+## Standalone manual interaction follow-up
+
+After closing the Editor, the same Windows EXE opened normally and rendered the built-in demo. The native Windows **Choose GLB...** file picker imported a representative local room GLB without replacing the demo character; **Camera > Frame room** visibly framed the complete room. Private models and screenshots are not committed. Material/scale fidelity against the Blender source and rigged real-world character import remain unverified.
+
+**Usability issue:** a long absolute model path in the Scene text field can expand the IMGUI scroll content beyond its fixed-width sidebar, clipping the second button and slider values. Clearing the editable path after successful import restored the layout without unloading the committed room, but this is only a workaround. Constrain the layout for path fields and other long variable labels; verify long-path import, both load buttons and sidebar controls in the next player build.
+
+The immediate next step is to fix the sidebar clipping, then test representative rigged characters and VRM plus manual usability. Windows player build/run is verified; keep the PR in draft pending representative asset and usage validation.
 
 For user-owned room scenes and MMD characters, see [private Blender asset workflow](PRIVATE_ASSET_WORKFLOW.md). These real-world assets complement the public synthetic fixture test; using a converted MMD GLB does not verify native VRM loading.

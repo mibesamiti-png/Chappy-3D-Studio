@@ -1,0 +1,20 @@
+# Unity-generated state and private assets
+unity/[Ll]ibrary/
+unity/[Tt]emp/
+unity/[Oo]bj/
+unity/[Ll]ogs/
+unity/[Uu]ser[Ss]ettings/
+unity/.vs/
+unity/*.csproj
+unity/*.sln
+unity/Assets/Scenes/Phase0.unity
+unity/Assets/Scenes/Phase0.unity.meta
+unity/Assets/Resources/StudioDemoMaterial.mat
+unity/Assets/Resources/StudioDemoMaterial.mat.meta
+unity/Builds/
+build/
+artifacts/
+private-assets/
+*.blend1
+*.pyc
+__pycache__/

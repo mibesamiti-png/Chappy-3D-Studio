@@ -1,0 +1,12 @@
+{
+  "result": "PASS",
+  "executable": "unity/Builds/Windows/20261223_124230_681d9dd2/Chappy3DStudio.exe",
+  "unityVersion": "2022.3.22f1",
+  "buildTarget": "StandaloneWindows64",
+  "startedUtc": "2026-12-23T12:42:30.606Z",
+  "finishedUtc": "2026-12-23T12:42:40.8759811Z",
+  "totalBytes": "72247453",
+  "errors": 0,
+  "warnings": 0,
+  "error": ""
+}

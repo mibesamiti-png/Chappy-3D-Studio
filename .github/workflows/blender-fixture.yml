@@ -1,0 +1,51 @@
+name: Phase 0 - Blender GLB fixture
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  blender-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BLENDER_VERSION: '4.4.3'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate Unity script and asset metadata
+        run: python3 tools/check_unity_assets.py
+      - name: Install headless graphics runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1
+      - name: Download and verify official Blender
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://download.blender.org/release/Blender${BLENDER_VERSION%.*}"
+          archive="blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+          curl --fail --location --retry 4 --connect-timeout 30 "${base}/blender-${BLENDER_VERSION}.sha256" -o blender.sha256
+          curl --fail --location --retry 4 --connect-timeout 30 "${base}/${archive}" -o "${archive}"
+          grep -F "${archive}" blender.sha256 | sha256sum --check --status
+          tar -xJf "${archive}"
+          echo "BLENDER_PATH=$PWD/blender-${BLENDER_VERSION}-linux-x64/blender" >> "$GITHUB_ENV"
+      - name: Generate and re-import original GLB inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$BLENDER_PATH" --background --factory-startup --python-exit-code 7 \
+            --python tools/make_blender_fixtures.py -- artifacts/fixtures
+          python -m json.tool artifacts/fixtures/report.json
+          echo 'Blender export / re-import only; Unity and VRM are NOT verified.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload public synthetic fixtures
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase0-blender-glb-fixtures
+          path: artifacts/fixtures/
+          if-no-files-found: error

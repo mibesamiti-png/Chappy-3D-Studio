@@ -1,0 +1,38 @@
+{
+    "result": "PASS",
+    "unityVersion": "2022.3.22f1",
+    "graphicsDevice": "Direct3D11",
+    "error": "",
+    "checks": [
+        "real graphics device",
+        "built-in demo initialized",
+        "room GLB imported without replacing character",
+        "room renderer count",
+        "character GLB imported without replacing room",
+        "real skin bones",
+        "skinned mesh renderers",
+        "room placement independent",
+        "independent visibility",
+        "named joint available",
+        "joint rotation applied",
+        "skinned geometry moved",
+        "rest-relative pose reset",
+        "unskinned character rejected without replacing scene",
+        "missing model preserves room",
+        "PNG written: scene",
+        "PNG decoded",
+        "PNG dimensions 1280x720",
+        "non-uniform rendered pixels",
+        "preview restored after capture",
+        "camera projection and square aspect changed",
+        "PNG written: cutout",
+        "PNG decoded",
+        "PNG dimensions 1080x1080",
+        "non-uniform rendered pixels",
+        "cutout has transparent and opaque pixels"
+    ],
+    "captures": [
+        "Studio_20261223_082328_e327882b.png",
+        "Studio_20261223_082329_576cd0e2.png"
+    ]
+}

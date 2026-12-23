@@ -59,5 +59,24 @@ namespace ChappyStudio.Editor
                 throw new BuildFailedException("Windows player build did not succeed: " + report.summary.result);
             Debug.Log("STUDIO_PLAYER_BUILD_PASS " + output);
         }
+
+        [MenuItem("Chappy Studio/Run phase 0 smoke checks")]
+        public static void RunSmokeChecks()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            var fixtures = Path.GetFullPath(Path.Combine("..", "artifacts", "fixtures"));
+            if (!File.Exists(Path.Combine(fixtures, "studio-room.glb")) ||
+                !File.Exists(Path.Combine(fixtures, "studio-robot.glb")))
+            {
+                EditorUtility.DisplayDialog("Fixture files missing", "Generate the Blender test fixtures as described in docs/PHASE0.md.", "OK");
+                return;
+            }
+            CreateDemoScene();
+            var output = Path.GetFullPath(Path.Combine("..", "artifacts", "unity-smoke", Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_FIXTURES", fixtures);
+            Environment.SetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_OUTPUT", output);
+            Debug.Log("Phase 0 smoke report will be written to " + output);
+            EditorApplication.isPlaying = true;
+        }
     }
 }

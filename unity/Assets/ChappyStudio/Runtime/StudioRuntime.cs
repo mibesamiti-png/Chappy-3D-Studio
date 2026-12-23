@@ -11,7 +11,7 @@ namespace ChappyStudio
 {
     // Phase 0: one room slot, one character slot, and an independent photo camera.
     [DefaultExecutionOrder(10000)]
-    public sealed class StudioRuntime : MonoBehaviour
+    public sealed partial class StudioRuntime : MonoBehaviour
     {
         private GameObject roomSlot, characterSlot, loadedRoom, loadedCharacter;
         private Camera photoCamera;
@@ -266,13 +266,18 @@ namespace ChappyStudio
 
         private void LateUpdate()
         {
-            // Apply local deltas once per frame, preserving each model's actual bind/rest rotations.
-            for (int i = 0; i < bones.Count; i++)
-                if (bones[i] != null) bones[i].localRotation = restRotations[i] * Quaternion.Euler(poseAngles[i]);
+            ApplyPose();
             UpdateCamera();
         }
 
-        private void Capture()
+        private void ApplyPose()
+        {
+            // Apply local deltas once per frame, preserving each model's actual bind/rest rotations.
+            for (int i = 0; i < bones.Count; i++)
+                if (bones[i] != null) bones[i].localRotation = restRotations[i] * Quaternion.Euler(poseAngles[i]);
+        }
+
+        private void Capture(string outputFolder = null)
         {
             RenderTexture target = null;
             Texture2D image = null;
@@ -283,6 +288,7 @@ namespace ChappyStudio
             Color oldBackground = photoCamera.backgroundColor;
             try
             {
+                ApplyPose();
                 int width = outputWidths[outputPreset], height = outputHeights[outputPreset];
                 target = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
                 photoCamera.targetTexture = target;
@@ -294,10 +300,11 @@ namespace ChappyStudio
                 image = new Texture2D(width, height, TextureFormat.RGBA32, false);
                 image.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 image.Apply();
-                string folder = Path.Combine(Application.persistentDataPath, "captures");
+                string folder = outputFolder ?? Path.Combine(Application.persistentDataPath, "captures");
                 Directory.CreateDirectory(folder);
-                lastCapture = Path.Combine(folder, "Studio_" + DateTime.UtcNow.ToString("yyyyMMdd_HHmmss") + "_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".png");
-                File.WriteAllBytes(lastCapture, image.EncodeToPNG());
+                string path = Path.Combine(folder, "Studio_" + DateTime.UtcNow.ToString("yyyyMMdd_HHmmss") + "_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".png");
+                File.WriteAllBytes(path, image.EncodeToPNG());
+                lastCapture = path;
                 status = "PNG saved.";
             }
             catch (Exception ex) { status = "Capture failed: " + ex.Message; }

@@ -108,3 +108,5 @@ After closing the Editor, the same Windows EXE opened normally and rendered the 
 The immediate next step is to fix the sidebar clipping, then test representative rigged characters and VRM plus manual usability. Windows player build/run is verified; keep the PR in draft pending representative asset and usage validation.
 
 For user-owned room scenes and MMD characters, see [private Blender asset workflow](PRIVATE_ASSET_WORKFLOW.md). These real-world assets complement the public synthetic fixture test; using a converted MMD GLB does not verify native VRM loading.
+
+Update: Phase 1 addresses the long-path sidebar layout and introduces resizable controls and viewport joint selection. See [Phase 1](PHASE1.md) for the newer verified candidate and outstanding work.

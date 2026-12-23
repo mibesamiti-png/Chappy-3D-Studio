@@ -183,7 +183,7 @@ namespace ChappyStudio
                 try { RefreshPosePresets(); }
                 catch (Exception ex) { presetsInitialized = true; status = "Could not list poses: " + ex.Message; }
             }
-            posePresetName = GUILayout.TextField(posePresetName, 80);
+            posePresetName = BoundedField(posePresetName, 80);
             if (GUILayout.Button("Save current pose"))
             {
                 try
@@ -200,9 +200,9 @@ namespace ChappyStudio
                 catch (Exception ex) { status = "Could not list poses: " + ex.Message; }
             }
             if (posePresets.Count == 0) { GUILayout.Label("No saved poses yet."); return; }
-            presetScroll = GUILayout.BeginScrollView(presetScroll, GUILayout.Height(112));
+            presetScroll = GUILayout.BeginScrollView(presetScroll, false, true, GUILayout.Height(112), GUILayout.Width(ContentWidth));
             foreach (var preset in posePresets)
-                if (GUILayout.Toggle(preset.path == selectedPresetPath, preset.label, GUI.skin.button)) selectedPresetPath = preset.path;
+                if (BoundedListToggle(preset.path == selectedPresetPath, preset.label)) selectedPresetPath = preset.path;
             GUILayout.EndScrollView();
             bool wasEnabled = GUI.enabled;
             GUI.enabled = wasEnabled && !string.IsNullOrEmpty(selectedPresetPath);

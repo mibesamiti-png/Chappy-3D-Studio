@@ -82,8 +82,8 @@ namespace ChappyStudio
 
         private static void ValidateSlot(SceneSlotData slot, bool character, bool checkAsset)
         {
-            if (slot == null || !VectorInRange(slot.position, -5.001f, 5.001f) ||
-                !Between(slot.rotationY, -180.001f, 180.001f) || !Between(slot.scale, 0.099f, 4.001f))
+            if (slot == null || !VectorInRange(slot.position, -SlotTranslationLimit - 0.001f, SlotTranslationLimit + 0.001f) ||
+                !Between(slot.rotationY, -180.001f, 180.001f) || !Between(slot.scale, MinSlotScale, MaxSlotScale + 0.001f))
                 throw new InvalidOperationException("Invalid slot placement in scene file.");
             if (slot.kind == "demo")
             {
@@ -280,7 +280,7 @@ namespace ChappyStudio
                 try { RefreshSavedScenes(); }
                 catch (Exception ex) { scenesInitialized = true; status = "Could not list scenes: " + ex.Message; }
             }
-            sceneName = GUILayout.TextField(sceneName, 80);
+            sceneName = BoundedField(sceneName, 80);
             if (GUILayout.Button("Save current scene"))
             {
                 try { string path = SaveSceneFile(sceneName, SceneFolder); RefreshSavedScenes(path); status = "Scene saved: " + sceneName; }
@@ -292,9 +292,9 @@ namespace ChappyStudio
                 catch (Exception ex) { status = "Could not list scenes: " + ex.Message; }
             }
             if (savedScenes.Count == 0) { GUILayout.Label("No saved scenes yet."); return; }
-            savedSceneScroll = GUILayout.BeginScrollView(savedSceneScroll, GUILayout.Height(112));
+            savedSceneScroll = GUILayout.BeginScrollView(savedSceneScroll, false, true, GUILayout.Height(112), GUILayout.Width(ContentWidth));
             foreach (var scene in savedScenes)
-                if (GUILayout.Toggle(scene.path == selectedScenePath, scene.label, GUI.skin.button)) selectedScenePath = scene.path;
+                if (BoundedListToggle(scene.path == selectedScenePath, scene.label)) selectedScenePath = scene.path;
             GUILayout.EndScrollView();
             bool enabled = GUI.enabled;
             GUI.enabled = enabled && !string.IsNullOrEmpty(selectedScenePath);

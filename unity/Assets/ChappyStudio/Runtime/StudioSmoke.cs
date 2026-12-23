@@ -75,6 +75,48 @@ namespace ChappyStudio
                 string sceneFolder = Path.Combine(output, "scenes");
                 string demoSceneFile = SaveSceneFile("Demo scene", sceneFolder);
 
+                // Phase 1: test numeric parsing, responsive panel geometry, wider
+                // scene placements and viewport joint picking on actual demo transforms.
+                Check(report, ResolveSidebarWidth(1280f, 400f, false) == 400f &&
+                    ResolveSidebarWidth(320f, 400f, false) <= 208.001f &&
+                    ResolveSidebarWidth(1920f, 800f, false) == 800f, "responsive sidebar width bounds");
+                Check(report, ResolveSidebarWidth(1280f, 400f, true) == 64f, "collapsed sidebar width");
+                Check(report, TryParseNumber("0.075", MinSlotScale, MaxSlotScale, out float small) &&
+                    Mathf.Abs(small - 0.075f) < 0.00001f &&
+                    TryParseNumber("1,65", MinSlotScale, MaxSlotScale, out float comma) &&
+                    Mathf.Abs(comma - 1.65f) < 0.00001f, "precise numeric input and decimal comma");
+                Check(report, TryParseNumber("1000", MinSlotScale, MaxSlotScale, out float clamped) &&
+                    clamped == MaxSlotScale && !TryParseNumber("NaN", 0, 1, out _) &&
+                    !TryParseNumber("1e999", 0, 1, out _) && !TryParseNumber("-", 0, 1, out _),
+                    "numeric bounds and invalid input rejection");
+                UpdateCamera();
+                int head = bones.FindIndex(b => b.name == "Head");
+                Rect preview = PreviewGuiRect();
+                Check(report, head >= 0 && TryProjectBone(bones[head], preview, out Vector2 headPoint, out _) &&
+                    PickBoneAt(headPoint, preview) == head && PickBoneAt(new Vector2(-500, -500), preview) == -1,
+                    "viewport joint picker selects real projected joint");
+                sidebarCollapsed = true;
+                UpdateCamera();
+                float expectedCenter = (CurrentSidebarWidth + Screen.width) * 0.5f;
+                Check(report, Mathf.Abs(photoCamera.pixelRect.center.x - expectedCenter) < 1.1f,
+                    "collapsed sidebar updates preview framing");
+                sidebarCollapsed = false;
+                UpdateCamera();
+                roomSlot.transform.localScale = Vector3.one * 8f;
+                characterSlot.transform.localScale = Vector3.one * 0.075f;
+                characterSlot.transform.localPosition = new Vector3(12.345f, -2.5f, 0.05f);
+                string expandedPlacement = SaveSceneFile("Expanded placement test", sceneFolder);
+                await LoadSceneFile(expandedPlacement);
+                Check(report, Mathf.Abs(roomSlot.transform.localScale.x - 8f) < 0.0001f &&
+                    Mathf.Abs(characterSlot.transform.localScale.x - 0.075f) < 0.0001f &&
+                    (characterSlot.transform.localPosition - new Vector3(12.345f, -2.5f, 0.05f)).sqrMagnitude < 0.000001f,
+                    "extended independent scales and numeric placement survive scene restore");
+                await LoadSceneFile(demoSceneFile);
+                Check(report, roomSlot.transform.localScale == Vector3.one && characterSlot.transform.localScale == Vector3.one &&
+                    characterSlot.transform.localPosition == Vector3.zero && bones.Count == 10,
+                    "original demo scene restores after extended placement");
+
+
                 var demoCharacter = loadedCharacter;
                 roomPath = Path.Combine(fixtures, "studio-room.glb");
                 await LoadModel(roomPath, false);

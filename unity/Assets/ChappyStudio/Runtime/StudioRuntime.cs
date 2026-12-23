@@ -186,6 +186,7 @@ namespace ChappyStudio
                 restRotations.Add(bone.localRotation);
                 poseAngles.Add(Vector3.zero);
             }
+            ClearNumericEdits();
             boneIndex = 0;
             boneFilter = "";
             boneScroll = Vector2.zero;
@@ -313,7 +314,7 @@ namespace ChappyStudio
         private void UpdateCamera()
         {
             // Photo camera is the visual preview in phase 0; a separate editing camera is future work.
-            float panel = Mathf.Min(320f, Screen.width * 0.43f);
+            float panel = CurrentSidebarWidth;
             photoCamera.rect = new Rect(panel / Mathf.Max(1, Screen.width), 0, 1 - panel / Mathf.Max(1, Screen.width), 1);
             photoCamera.ResetAspect();
             float aspect = (float)outputWidths[outputPreset] / outputHeights[outputPreset];
@@ -389,25 +390,6 @@ namespace ChappyStudio
                 if (image != null) Destroy(image);
                 if (target != null) RenderTexture.ReleaseTemporary(target);
             }
-        }
-
-        private float Slider(string label, float value, float min, float max)
-        {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(label, GUILayout.Width(94));
-            value = GUILayout.HorizontalSlider(value, min, max, GUILayout.ExpandWidth(true));
-            GUILayout.Label(value.ToString("0.0"), GUILayout.Width(40));
-            GUILayout.EndHorizontal();
-            return value;
-        }
-
-        private Vector3 VectorSliders(string label, Vector3 value, float min, float max)
-        {
-            GUILayout.Label(label);
-            value.x = Slider("X", value.x, min, max);
-            value.y = Slider("Y", value.y, min, max);
-            value.z = Slider("Z", value.z, min, max);
-            return value;
         }
 
         private static bool TryVisibleBounds(GameObject root, out Bounds result)
@@ -508,52 +490,91 @@ namespace ChappyStudio
         private void OnGUI()
         {
             if (photoCamera == null) return;
+            // A camera rendering to a partial viewport does not clear the rest of the
+            // backbuffer. Explicitly paint the panel and letterbox after every frame
+            // so resizing, aspect changes and Hide/Show never leave stale pixels.
+            if (Event.current.type == EventType.Repaint)
+            {
+                Rect view = PreviewGuiRect();
+                Color saved = GUI.color;
+                GUI.color = Color.black;
+                GUI.DrawTexture(new Rect(0, 0, view.xMin, Screen.height), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(view.xMax, 0, Mathf.Max(0, Screen.width - view.xMax), Screen.height), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(view.xMin, 0, view.width, view.yMin), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(view.xMin, view.yMax, view.width, Mathf.Max(0, Screen.height - view.yMax)), Texture2D.whiteTexture);
+                GUI.color = saved;
+            }
+            HandleSidebarResize();
+            HandleBoneOverlay();
             HandlePreviewInput();
-            float width = Mathf.Min(320f, Screen.width * 0.43f);
+            float width = CurrentSidebarWidth;
             GUILayout.BeginArea(new Rect(0, 0, width, Screen.height), GUI.skin.box);
-            GUILayout.Label("CHAPPY 3D STUDIO");
             GUI.enabled = !smokeRunning && !importing;
-            int nextTab = GUILayout.Toolbar(workflowTab, new[] { "Scene", "Pose", "Camera", "Photo" });
-            if (nextTab != workflowTab) { workflowTab = nextTab; scroll = Vector2.zero; }
-            scroll = GUILayout.BeginScrollView(scroll);
-            if (workflowTab == 0) DrawSceneControls();
-            else if (workflowTab == 1) DrawPoseControls();
-            else if (workflowTab == 2) DrawCameraControls();
-            else DrawPhotoControls();
-            GUILayout.EndScrollView();
+            if (sidebarCollapsed)
+            {
+                if (GUILayout.Button("Show", GUILayout.Height(32)))
+                { sidebarCollapsed = false; UpdateCamera(); }
+            }
+            else
+            {
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("CHAPPY 3D STUDIO", GUILayout.ExpandWidth(true));
+                if (GUILayout.Button("Hide", GUILayout.Width(46)))
+                { sidebarCollapsed = true; ClearNumericEdits(); UpdateCamera(); }
+                GUILayout.EndHorizontal();
+                int nextTab = GUILayout.Toolbar(workflowTab, new[] { "Scene", "Pose", "Camera", "Photo" }, GUILayout.Width(ContentWidth));
+                if (nextTab != workflowTab) { workflowTab = nextTab; scroll = Vector2.zero; ClearNumericEdits(); }
+                scroll = GUILayout.BeginScrollView(scroll, false, true);
+                GUILayout.BeginVertical(GUILayout.Width(ContentWidth), GUILayout.MaxWidth(ContentWidth));
+                if (workflowTab == 0) DrawSceneControls();
+                else if (workflowTab == 1) DrawPoseControls();
+                else if (workflowTab == 2) DrawCameraControls();
+                else DrawPhotoControls();
+                GUILayout.EndVertical();
+                GUILayout.EndScrollView();
+                GUI.enabled = true;
+                GUILayout.Label(status, new GUIStyle(GUI.skin.label) { wordWrap = true, clipping = TextClipping.Clip },
+                    GUILayout.Width(Mathf.Max(1f, width - 12f)), GUILayout.MaxHeight(64f));
+            }
             GUI.enabled = true;
-            GUILayout.Label(status, new GUIStyle(GUI.skin.label) { wordWrap = true });
             GUILayout.EndArea();
+            if (!sidebarCollapsed)
+                GUI.Box(new Rect(width - SidebarDivider, 0, SidebarDivider, Screen.height), GUIContent.none);
         }
 
         private void DrawSceneControls()
         {
             GUILayout.Label("ROOM  /  GLB");
-            GUILayout.Label(loadedRoom != null ? loadedRoom.name : "No room");
-            roomPath = GUILayout.TextField(roomPath);
+            BoundedLabel(loadedRoom != null ? loadedRoom.name : "No room");
+            roomPath = BoundedField(roomPath);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Choose GLB...")) BrowseAndLoad(false);
-            if (GUILayout.Button("Load path")) _ = LoadModel(roomPath, false);
+            if (GUILayout.Button("Choose GLB...", GUILayout.Width(HalfContentWidth))) BrowseAndLoad(false);
+            if (GUILayout.Button("Load path", GUILayout.Width(HalfContentWidth))) _ = LoadModel(roomPath, false);
             GUILayout.EndHorizontal();
+            if (!string.IsNullOrEmpty(roomSourcePath) && GUILayout.Button("Reload loaded room")) _ = LoadModel(roomSourcePath, false);
             GUILayout.Label("CHARACTER  /  VRM or rigged GLB");
-            GUILayout.Label(loadedCharacter != null ? loadedCharacter.name : "No character");
-            characterPath = GUILayout.TextField(characterPath);
+            BoundedLabel(loadedCharacter != null ? loadedCharacter.name : "No character");
+            characterPath = BoundedField(characterPath);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Choose model...")) BrowseAndLoad(true);
-            if (GUILayout.Button("Load path")) _ = LoadModel(characterPath, true);
+            if (GUILayout.Button("Choose model...", GUILayout.Width(HalfContentWidth))) BrowseAndLoad(true);
+            if (GUILayout.Button("Load path", GUILayout.Width(HalfContentWidth))) _ = LoadModel(characterPath, true);
             GUILayout.EndHorizontal();
             GUILayout.Space(8);
-            selectedSlot = GUILayout.Toolbar(selectedSlot, new[] { "Room", "Character" });
+            int nextSlot = GUILayout.Toolbar(selectedSlot, new[] { "Room", "Character" }, GUILayout.Width(ContentWidth));
+            if (nextSlot != selectedSlot) { selectedSlot = nextSlot; ClearNumericEdits(); }
             Transform slot = selectedSlot == 0 ? roomSlot.transform : characterSlot.transform;
             bool visible = GUILayout.Toggle(slot.gameObject.activeSelf, "Visible");
             slot.gameObject.SetActive(visible);
-            slot.localPosition = VectorSliders("Position (m)", slot.localPosition, -5, 5);
+            if (TryVisibleBounds(slot.gameObject, out Bounds bounds))
+                BoundedLabel($"Bounds (m): {bounds.size.x:0.###} x {bounds.size.y:0.###} x {bounds.size.z:0.###}");
+            string scope = selectedSlot == 0 ? "room" : "character";
+            slot.localPosition = VectorSliders("Position (m)", scope + ".position", slot.localPosition, -SlotTranslationLimit, SlotTranslationLimit, -5f, 5f);
             float angle = Mathf.DeltaAngle(0f, slot.localEulerAngles.y);
-            angle = Slider("Turn", angle, -180, 180);
+            angle = Slider("Turn", scope + ".turn", angle, -180, 180);
             slot.localRotation = Quaternion.Euler(0, angle, 0);
-            float scale = Slider("Scale", slot.localScale.x, 0.1f, 4f);
+            float scale = Slider("Scale", scope + ".scale", slot.localScale.x, MinSlotScale, MaxSlotScale, logarithmic: true);
             slot.localScale = Vector3.one * scale;
-            if (GUILayout.Button("Reset placement")) { slot.localPosition = Vector3.zero; slot.localRotation = Quaternion.identity; slot.localScale = Vector3.one; }
+            if (GUILayout.Button("Reset placement")) { ClearNumericEdits(); slot.localPosition = Vector3.zero; slot.localRotation = Quaternion.identity; slot.localScale = Vector3.one; }
             DrawSavedSceneControls();
         }
 
@@ -561,52 +582,55 @@ namespace ChappyStudio
         {
             GUILayout.Label("CHARACTER POSE");
             if (bones.Count == 0) { GUILayout.Label("Load a rigged character to edit its pose."); return; }
+            showBoneOverlay = GUILayout.Toggle(showBoneOverlay, "Show joints in preview (X-ray)");
+            BoundedLabel("Click a joint in the preview or choose it below.");
             GUILayout.Label("Find joint by name");
-            boneFilter = GUILayout.TextField(boneFilter);
-            boneScroll = GUILayout.BeginScrollView(boneScroll, GUILayout.Height(148));
+            boneFilter = BoundedField(boneFilter);
+            boneScroll = GUILayout.BeginScrollView(boneScroll, false, true, GUILayout.Height(172), GUILayout.Width(ContentWidth));
             for (int i = 0; i < bones.Count; i++)
             {
                 if (bones[i] == null || bones[i].name.IndexOf(boneFilter, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                if (GUILayout.Toggle(i == boneIndex, bones[i].name, GUI.skin.button)) boneIndex = i;
+                if (BoundedListToggle(i == boneIndex, bones[i].name) && i != boneIndex) { boneIndex = i; ClearNumericEdits(); }
             }
             GUILayout.EndScrollView();
-            GUILayout.Label("Selected: " + (bones[boneIndex] != null ? bones[boneIndex].name : "(missing)"));
-            poseAngles[boneIndex] = VectorSliders("Rest-relative angle", poseAngles[boneIndex], -120, 120);
-            if (GUILayout.Button("Reset joint")) poseAngles[boneIndex] = Vector3.zero;
-            if (GUILayout.Button("Reset pose")) for (int i = 0; i < poseAngles.Count; i++) poseAngles[i] = Vector3.zero;
+            BoundedLabel("Selected: " + (bones[boneIndex] != null ? bones[boneIndex].name : "(missing)"));
+            poseAngles[boneIndex] = VectorSliders("Rest-relative angle", "bone." + boneIndex, poseAngles[boneIndex], -120, 120);
+            if (GUILayout.Button("Reset joint")) { ClearNumericEdits(); poseAngles[boneIndex] = Vector3.zero; }
+            if (GUILayout.Button("Reset pose")) { ClearNumericEdits(); for (int i = 0; i < poseAngles.Count; i++) poseAngles[i] = Vector3.zero; }
             DrawPosePresetControls();
         }
 
         private void DrawCameraControls()
         {
             GUILayout.Label("CAMERA");
-            GUILayout.Label("Right: orbit | Middle: pan | Wheel: zoom");
+            BoundedLabel("Right: orbit | Middle: pan | Wheel: zoom");
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Frame room")) FrameObject(roomSlot);
-            if (GUILayout.Button("Frame character")) FrameObject(characterSlot);
+            if (GUILayout.Button("Frame room", GUILayout.Width(HalfContentWidth))) { ClearNumericEdits(); FrameObject(roomSlot); }
+            if (GUILayout.Button("Frame character", GUILayout.Width(HalfContentWidth))) { ClearNumericEdits(); FrameObject(characterSlot); }
             GUILayout.EndHorizontal();
-            yaw = Slider("Orbit", yaw, -180, 180);
-            pitch = Slider("Elevation", pitch, -20, 75);
-            distance = Slider("Distance", distance, MinCameraDistance, Mathf.Max(40f, distance));
-            targetX = Slider("Target X", targetX, Mathf.Min(-15f, targetX), Mathf.Max(15f, targetX));
-            targetHeight = Slider("Target height", targetHeight, Mathf.Min(-5f, targetHeight), Mathf.Max(15f, targetHeight));
-            targetZ = Slider("Target Z", targetZ, Mathf.Min(-15f, targetZ), Mathf.Max(15f, targetZ));
+            yaw = Slider("Orbit", "camera.yaw", yaw, -180, 180);
+            pitch = Slider("Elevation", "camera.pitch", pitch, -20, 75);
+            distance = Slider("Distance", "camera.distance", distance, MinCameraDistance, MaxCameraDistance, logarithmic: true);
+            targetX = Slider("Target X", "camera.x", targetX, -10000f, 10000f, -15f, 15f);
+            targetHeight = Slider("Target height", "camera.height", targetHeight, -10000f, 10000f, -5f, 15f);
+            targetZ = Slider("Target Z", "camera.z", targetZ, -10000f, 10000f, -15f, 15f);
             orthographic = GUILayout.Toggle(orthographic, "Orthographic");
-            if (!orthographic) fov = Slider("Field of view", fov, 15, 90);
+            if (!orthographic) fov = Slider("Field of view", "camera.fov", fov, 15, 90);
             if (GUILayout.Button("Reset camera"))
-            { yaw = 22f; pitch = 14f; distance = 7f; targetX = targetZ = 0f; targetHeight = 1.15f; fov = 42f; orthographic = false; }
+            { ClearNumericEdits(); yaw = 22f; pitch = 14f; distance = 7f; targetX = targetZ = 0f; targetHeight = 1.15f; fov = 42f; orthographic = false; }
             GUILayout.Label("LIGHT");
-            lightIntensity = Slider("Intensity", lightIntensity, 0, 3);
-            lightYaw = Slider("Direction", lightYaw, -180, 180);
+            lightIntensity = Slider("Intensity", "light.intensity", lightIntensity, 0, 3);
+            lightYaw = Slider("Direction", "light.yaw", lightYaw, -180, 180);
         }
 
         private void DrawPhotoControls()
         {
             GUILayout.Label("PHOTO");
             outputPreset = GUILayout.SelectionGrid(outputPreset, outputLabels, 2);
-            transparent = GUILayout.Toggle(transparent, "Transparent sky (hide room for character cutout)");
+            transparent = GUILayout.Toggle(transparent, "Transparent sky");
+            BoundedLabel("Hide room for a character-only PNG.");
             if (GUILayout.Button("Capture PNG", GUILayout.Height(36))) { UpdateCamera(); Capture(); }
-            if (!string.IsNullOrEmpty(lastCapture)) GUILayout.TextField(lastCapture);
+            if (!string.IsNullOrEmpty(lastCapture)) BoundedField(lastCapture);
         }
 
         private void BrowseAndLoad(bool character)

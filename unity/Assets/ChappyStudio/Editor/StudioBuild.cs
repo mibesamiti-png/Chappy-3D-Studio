@@ -12,6 +12,31 @@ namespace ChappyStudio.Editor
     {
         private const string ScenePath = "Assets/Scenes/Phase0.unity";
         private const string MaterialPath = "Assets/Resources/StudioDemoMaterial.mat";
+        private static System.Diagnostics.Process smokePlayer;
+
+        [Serializable]
+        private sealed class WindowsBuildEvidence
+        {
+            public string result = "NOT_STARTED";
+            public string executable;
+            public string unityVersion = Application.unityVersion;
+            public string buildTarget = "StandaloneWindows64";
+            public string startedUtc;
+            public string finishedUtc;
+            public string totalBytes;
+            public int errors, warnings;
+            public string error;
+        }
+
+        [Serializable]
+        private sealed class WindowsPlayerEvidence
+        {
+            public string result = "NOT_STARTED";
+            public string smokeReport = "smoke/unity-smoke-report.json";
+            public string playerLog = "Player.log";
+            public int exitCode = -1;
+            public string error;
+        }
 
         [MenuItem("Chappy Studio/Create phase 0 demo scene")]
         public static void CreateDemoScene()
@@ -41,9 +66,29 @@ namespace ChappyStudio.Editor
         [MenuItem("Chappy Studio/Build Windows prototype")]
         public static void BuildWindows()
         {
-            CreateDemoScene();
-            string output = Path.Combine("Builds", "Windows", "Chappy3DStudio.exe");
-            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            BuildWindowsCandidate(NewRunDirectory());
+        }
+
+        private static string NewRunDirectory()
+        {
+            return Path.GetFullPath(Path.Combine("..", "artifacts", "windows-player",
+                DateTime.UtcNow.ToString("yyyyMMdd_HHmmss") + "_" + Guid.NewGuid().ToString("N").Substring(0, 8)));
+        }
+
+        private static string BuildWindowsCandidate(string runDirectory)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+                throw new BuildFailedException("Stop Play mode before building.");
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
+                throw new BuildFailedException("Windows 64-bit Build Support is not installed.");
+            // An isolated build prevents stale files from a previous attempt being mistaken for this run.
+            string output = Path.GetFullPath(Path.Combine("Builds", "Windows", Path.GetFileName(runDirectory), "Chappy3DStudio.exe"));
+            Directory.CreateDirectory(runDirectory);
+            var evidence = new WindowsBuildEvidence { executable = output, startedUtc = DateTime.UtcNow.ToString("O") };
+            try
+            {
+                CreateDemoScene();
+                Directory.CreateDirectory(Path.GetDirectoryName(output));
             PlayerSettings.productName = "Chappy 3D Studio";
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 800;
@@ -53,12 +98,102 @@ namespace ChappyStudio.Editor
                 scenes = new[] { ScenePath },
                 locationPathName = output,
                 target = BuildTarget.StandaloneWindows64,
-                options = BuildOptions.None
+                options = BuildOptions.StrictMode
             });
-            if (report.summary.result != BuildResult.Succeeded)
-                throw new BuildFailedException("Windows player build did not succeed: " + report.summary.result);
-            Debug.Log("STUDIO_PLAYER_BUILD_PASS " + output);
+                evidence.errors = report.summary.totalErrors;
+                evidence.warnings = report.summary.totalWarnings;
+                evidence.totalBytes = report.summary.totalSize.ToString();
+                if (report.summary.result != BuildResult.Succeeded || evidence.errors != 0)
+                    throw new BuildFailedException("Windows player build did not succeed: " + report.summary.result);
+                if (!File.Exists(output) || !File.Exists(Path.Combine(Path.GetDirectoryName(output), "UnityPlayer.dll")) ||
+                    !Directory.Exists(Path.Combine(Path.GetDirectoryName(output), "Chappy3DStudio_Data")))
+                    throw new BuildFailedException("Build reported success but expected player files are missing.");
+                evidence.result = "PASS";
+                Debug.Log("STUDIO_PLAYER_BUILD_PASS " + output);
+                return output;
+            }
+            catch (Exception ex) { evidence.result = "FAIL"; evidence.error = ex.ToString(); throw; }
+            finally
+            {
+                evidence.finishedUtc = DateTime.UtcNow.ToString("O");
+                File.WriteAllText(Path.Combine(runDirectory, "build.json"), JsonUtility.ToJson(evidence, true));
+            }
         }
+
+        [MenuItem("Chappy Studio/Build and smoke-test Windows player")]
+        public static void BuildAndSmokeWindows()
+        {
+            if (smokePlayer != null || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            string fixtures = Path.GetFullPath(Path.Combine("..", "artifacts", "fixtures"));
+            if (!File.Exists(Path.Combine(fixtures, "studio-room.glb")) ||
+                !File.Exists(Path.Combine(fixtures, "studio-robot.glb")))
+            {
+                EditorUtility.DisplayDialog("Fixture files missing", "Generate the Blender test fixtures as described in docs/PHASE0.md.", "OK");
+                return;
+            }
+            string runDirectory = NewRunDirectory();
+            string executable = BuildWindowsCandidate(runDirectory);
+            string report = Path.Combine(runDirectory, "player.json");
+            string smokeOutput = Path.Combine(runDirectory, "smoke");
+            var evidence = new WindowsPlayerEvidence();
+            try
+            {
+                string arguments = "-studio-smoke \"" + fixtures + "\" \"" + smokeOutput + "\" -logFile \"" + Path.Combine(runDirectory, "Player.log") + "\"";
+                smokePlayer = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable, arguments)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(executable), UseShellExecute = false
+                });
+                if (smokePlayer == null) throw new InvalidOperationException("The player process did not start.");
+                evidence.result = "RUNNING";
+                File.WriteAllText(report, JsonUtility.ToJson(evidence, true));
+            }
+            catch (Exception ex)
+            {
+                evidence.result = "FAIL"; evidence.error = ex.ToString();
+                File.WriteAllText(report, JsonUtility.ToJson(evidence, true));
+                if (smokePlayer != null) { smokePlayer.Dispose(); smokePlayer = null; }
+                throw;
+            }
+
+            double deadline = EditorApplication.timeSinceStartup + 180;
+            void Poll()
+            {
+                try
+                {
+                    if (!smokePlayer.HasExited)
+                    {
+                        if (EditorApplication.timeSinceStartup < deadline) return;
+                        // Only terminate the child process explicitly launched by this smoke check.
+                        smokePlayer.Kill();
+                        throw new TimeoutException("Windows player smoke did not exit within 180 seconds.");
+                    }
+                    evidence.exitCode = smokePlayer.ExitCode;
+                    string smokePath = Path.Combine(smokeOutput, "unity-smoke-report.json");
+                    var smoke = File.Exists(smokePath) ? JsonUtility.FromJson<SmokeResult>(File.ReadAllText(smokePath)) : null;
+                    if (evidence.exitCode != 0 || smoke == null || smoke.result != "PASS")
+                        throw new InvalidOperationException("Player exited without a passing smoke report (exit " + evidence.exitCode + ").");
+                    evidence.result = "PASS";
+                    Debug.Log("STUDIO_WINDOWS_SMOKE_PASS " + runDirectory);
+                }
+                catch (Exception ex)
+                {
+                    evidence.result = "FAIL"; evidence.error = ex.ToString();
+                    Debug.LogError("STUDIO_WINDOWS_SMOKE_FAIL " + ex.Message);
+                }
+                if (evidence.result == "RUNNING") return;
+                EditorApplication.update -= Poll;
+                smokePlayer.Dispose(); smokePlayer = null;
+                File.WriteAllText(report, JsonUtility.ToJson(evidence, true));
+            }
+            EditorApplication.update += Poll;
+        }
+
+        [Serializable]
+        private sealed class SmokeResult { public string result; }
+
+        [MenuItem("Chappy Studio/Build and smoke-test Windows player", true)]
+        [MenuItem("Chappy Studio/Build Windows prototype", true)]
+        private static bool CanBuildWindows() => smokePlayer == null && !EditorApplication.isPlayingOrWillChangePlaymode;
 
         [MenuItem("Chappy Studio/Run phase 0 smoke checks")]
         public static void RunSmokeChecks()

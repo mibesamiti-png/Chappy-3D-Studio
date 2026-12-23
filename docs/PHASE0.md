@@ -18,7 +18,15 @@ Status as of 2026-12-23: **Unity Editor runtime smoke PASS (26 checks, Direct3D 
 2. Add the repository's `unity/` directory as an existing Unity project; open with Unity 2022.3.22f1, with Windows Standalone Build Support.
 3. Allow Unity Package Manager to resolve the pinned UniVRM packages. This requires network access initially. Built players should read local model assets.
 4. Select **Chappy Studio > Create phase 0 demo scene** and press Play.
-5. Select **Chappy Studio > Build Windows prototype** to produce `unity/Builds/Windows/Chappy3DStudio.exe`. A batch alternative is `Unity.exe -batchmode -quit -projectPath <absolute unity folder> -executeMethod ChappyStudio.Editor.StudioBuild.BuildWindows -logFile <log path>`.
+5. Stop Play mode. Select **Chappy Studio > Build and smoke-test Windows player** to build a fresh Windows 64-bit candidate and automatically launch its runtime smoke test. The build-only menu is **Chappy Studio > Build Windows prototype**. Each attempt creates a distinct `unity/Builds/Windows/<run-id>/Chappy3DStudio.exe`, so a failed build cannot accidentally reuse an older player. A batch alternative for build only is `Unity.exe -batchmode -quit -projectPath <absolute unity folder> -executeMethod ChappyStudio.Editor.StudioBuild.BuildWindows -logFile <log path>`.
+
+## Standalone Windows verification
+
+- The build-and-smoke menu uses Unity BuildPipeline in strict mode, requires Windows build support and checks the expected executable, data directory and UnityPlayer.dll before launching the player.
+- Each run records `artifacts/windows-player/<run-id>/build.json`, with a build verdict, errors, warnings, output path and reported size. A successful build is not sufficient to claim runtime success.
+- For the build-and-smoke menu, `player.json` records the process result; the game emits `smoke/unity-smoke-report.json` and PNG captures. The run passes only if the process exits 0 and the smoke report says PASS; `Player.log` is separate from the initially empty smoke folder. A timeout fails the check and terminates only the child test player.
+- These new Editor build/launch methods are compile-verified using the actual Unity Bee response file and bundled compiler. The interactive build and standalone process have not run yet.
+- Keep the entire successful Windows candidate folder together (EXE, UnityPlayer.dll, application data and any other generated dependencies). The player is not a single-file executable.
 
 ## Real runtime smoke check
 
@@ -33,7 +41,7 @@ Open the Unity project and select **Chappy Studio > Run phase 0 smoke checks** (
 For a built Windows player, pass two quoted absolute paths (the output directory must be new or empty):
 
 ```powershell
-& '.\unity\Builds\Windows\Chappy3DStudio.exe' -studio-smoke '<fixture directory>' '<new output directory>'
+& '.\unity\Builds\Windows\<run-id>\Chappy3DStudio.exe' -studio-smoke '<fixture directory>' '<new output directory>'
 ```
 
 The player exits with 0 on PASS, 1 on failed checks, or 2 for missing arguments. A real graphics device is required; `-nographics` cannot validate rendered PNGs. Verify both the report and the images. The smoke test does not establish visual material/scale/orientation fidelity or VRM compatibility; those still require representative local assets and inspection.
@@ -72,3 +80,5 @@ The 2026-12-23 interactive run passed [26 automated checks](evidence/phase0-edit
 - [GameCI Unity builder requirements](https://game.ci/docs/github/builder/)
 
 The immediate next step is the standalone Windows build and player smoke run, followed by representative VRM testing. Keep the PR in draft until the player is verified.
+
+For user-owned room scenes and MMD characters, see [private Blender asset workflow](PRIVATE_ASSET_WORKFLOW.md). These real-world assets complement the public synthetic fixture test; using a converted MMD GLB does not verify native VRM loading.

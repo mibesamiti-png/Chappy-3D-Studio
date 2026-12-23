@@ -26,9 +26,11 @@ namespace ChappyStudio
             int cli = Array.IndexOf(args, "-studio-smoke");
             string fixtures = Environment.GetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_FIXTURES");
             string output = Environment.GetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_OUTPUT");
+            string localRoom = Environment.GetEnvironmentVariable("CHAPPY_STUDIO_LOCAL_ROOM");
             // Editor menu requests are consumed once, even with domain reload disabled.
             Environment.SetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_FIXTURES", null);
             Environment.SetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_OUTPUT", null);
+            Environment.SetEnvironmentVariable("CHAPPY_STUDIO_LOCAL_ROOM", null);
             if (cli >= 0)
             {
                 if (cli + 2 >= args.Length)
@@ -40,11 +42,11 @@ namespace ChappyStudio
                 fixtures = args[cli + 1];
                 output = args[cli + 2];
             }
-            else if (string.IsNullOrEmpty(fixtures) || string.IsNullOrEmpty(output)) return;
+            else if (string.IsNullOrEmpty(output) || (string.IsNullOrEmpty(fixtures) && string.IsNullOrEmpty(localRoom))) return;
 
             smokeRunning = true;
             int code;
-            try { code = await RunSmoke(fixtures, output); }
+            try { code = cli < 0 && !string.IsNullOrEmpty(localRoom) ? await RunLocalRoomSmoke(localRoom, output) : await RunSmoke(fixtures, output); }
             finally { smokeRunning = false; }
             if (cli >= 0 && !Application.isEditor) Application.Quit(code);
         }
@@ -119,6 +121,16 @@ namespace ChappyStudio
                 await Task.Yield();
                 poseAngles[joint] = new Vector3(0, 0, 35);
                 ApplyPose();
+                outputPreset = 0; orthographic = false;
+                Check(report, FrameObject(roomSlot) && IsFramed(roomSlot), "perspective room framing (landscape)");
+                outputPreset = 3;
+                Check(report, FrameObject(characterSlot) && IsFramed(characterSlot), "perspective character framing (portrait)");
+                orthographic = true;
+                Check(report, FrameObject(characterSlot) && IsFramed(characterSlot), "orthographic character framing (portrait)");
+                Vector3 pivot = new Vector3(targetX, targetHeight, targetZ);
+                PanCamera(new Vector2(12, -18), 600);
+                Check(report, (new Vector3(targetX, targetHeight, targetZ) - pivot).sqrMagnitude > 0.000001f, "camera pan moves target");
+                targetX = targetZ = 0;
                 yaw = 12; pitch = 9; distance = 5; targetHeight = 1.0f;
                 outputPreset = 0; orthographic = false; transparent = false;
                 UpdateCamera();
@@ -149,6 +161,51 @@ namespace ChappyStudio
             }
             catch (Exception ex) { Debug.LogError("Could not write smoke report: " + ex.Message); return 1; }
             Debug.Log("STUDIO_SMOKE_" + report.result + " " + reportPath);
+            return report.result == "PASS" ? 0 : 1;
+        }
+
+        private bool IsFramed(GameObject root)
+        {
+            if (!TryVisibleBounds(root, out Bounds bounds)) return false;
+            return BoundsCorners(bounds).All(corner =>
+            {
+                Vector3 p = photoCamera.WorldToViewportPoint(corner);
+                return p.z >= photoCamera.nearClipPlane && p.z <= photoCamera.farClipPlane &&
+                    p.x >= 0.08f && p.x <= 0.92f && p.y >= 0.08f && p.y <= 0.92f;
+            });
+        }
+
+        private async Task<int> RunLocalRoomSmoke(string path, string output)
+        {
+            var report = new SmokeReport();
+            string reportPath = null;
+            try
+            {
+                output = Path.GetFullPath(output);
+                Directory.CreateDirectory(output);
+                if (Directory.EnumerateFileSystemEntries(output).Any()) throw new InvalidOperationException("Local room smoke output must be empty.");
+                reportPath = Path.Combine(output, "local-room-report.json");
+                Check(report, SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null, "real graphics device");
+                var originalRoom = loadedRoom;
+                var character = loadedCharacter;
+                roomPath = path;
+                await LoadModel(roomPath, false);
+                Check(report, loadedRoom != originalRoom && loadedRoom != null && loadedCharacter == character, "private room replaced independently");
+                Check(report, TryVisibleBounds(roomSlot, out Bounds roomBounds) && roomBounds.size.sqrMagnitude > 0.0001f, "private room has visible geometry and nonzero bounds");
+                await Task.Yield();
+                orthographic = false; outputPreset = 0; transparent = false;
+                Check(report, FrameObject(roomSlot) && IsFramed(roomSlot), "private room fits landscape camera");
+                CaptureAndCheck(report, output, false);
+                Check(report, FrameObject(characterSlot) && IsFramed(characterSlot), "character can be framed independently of room");
+                CaptureAndCheck(report, output, false);
+                workflowTab = 2;
+                report.result = "PASS";
+                status = "Local room smoke passed. Review both private PNGs. Report: " + reportPath;
+            }
+            catch (Exception ex) { report.error = ex.ToString(); status = "Local room smoke failed: " + ex.Message; Debug.LogError(status); }
+            try { if (reportPath != null) File.WriteAllText(reportPath, JsonUtility.ToJson(report, true)); }
+            catch (Exception ex) { Debug.LogError("Could not write local room report: " + ex.Message); return 1; }
+            Debug.Log("STUDIO_LOCAL_ROOM_" + report.result + " " + reportPath);
             return report.result == "PASS" ? 0 : 1;
         }
 

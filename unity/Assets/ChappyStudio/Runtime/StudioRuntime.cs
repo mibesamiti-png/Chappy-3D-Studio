@@ -24,7 +24,7 @@ namespace ChappyStudio
         private int boneIndex;
         private int selectedSlot = 1;
         private bool importing;
-        private bool smokeRunning, orbitDragging;
+        private bool smokeRunning, orbitDragging, panDragging;
         private int workflowTab;
         private string boneFilter = "";
         private Vector2 boneScroll;
@@ -32,6 +32,8 @@ namespace ChappyStudio
         private string lastCapture = "";
         private Vector2 scroll;
         private float yaw = 22f, pitch = 14f, distance = 7f, targetHeight = 1.15f, fov = 42f;
+        private float targetX, targetZ;
+        private const float MinCameraDistance = 0.25f, MaxCameraDistance = 120f;
         private float lightIntensity = 1.15f, lightYaw = -35f;
         private bool orthographic, transparent;
         private int outputPreset = 0;
@@ -257,13 +259,14 @@ namespace ChappyStudio
             photoCamera.rect = new Rect((panel + (viewW - width) * 0.5f) / Screen.width,
                 (viewH - height) * 0.5f / Screen.height, width / Screen.width, height / Screen.height);
             photoCamera.aspect = aspect;
-            Vector3 center = new Vector3(0, targetHeight, 0);
+            Vector3 center = new Vector3(targetX, targetHeight, targetZ);
             Quaternion rotation = Quaternion.Euler(pitch, yaw, 0);
             photoCamera.transform.position = center + rotation * new Vector3(0, 0, -distance);
             photoCamera.transform.LookAt(center);
             photoCamera.orthographic = orthographic;
             photoCamera.orthographicSize = Mathf.Max(0.4f, distance * 0.32f);
             photoCamera.fieldOfView = fov;
+            photoCamera.farClipPlane = Mathf.Max(150f, distance * 4f);
             keyLight.transform.rotation = Quaternion.Euler(47f, lightYaw, 0);
             keyLight.intensity = lightIntensity;
         }
@@ -343,15 +346,75 @@ namespace ChappyStudio
             return value;
         }
 
+        private static bool TryVisibleBounds(GameObject root, out Bounds result)
+        {
+            result = default;
+            if (root == null || !root.activeInHierarchy) return false;
+            bool found = false;
+            foreach (Renderer visual in root.GetComponentsInChildren<Renderer>())
+            {
+                if (!visual.enabled || !visual.gameObject.activeInHierarchy) continue;
+                if (!found) { result = visual.bounds; found = true; }
+                else result.Encapsulate(visual.bounds);
+            }
+            return found;
+        }
+
+        private static IEnumerable<Vector3> BoundsCorners(Bounds bounds)
+        {
+            for (int x = -1; x <= 1; x += 2)
+                for (int y = -1; y <= 1; y += 2)
+                    for (int z = -1; z <= 1; z += 2)
+                        yield return bounds.center + Vector3.Scale(bounds.extents, new Vector3(x, y, z));
+        }
+
+        private bool FrameObject(GameObject root)
+        {
+            // Fit all world-space bounds corners at the current camera orientation and output aspect.
+            if (!TryVisibleBounds(root, out Bounds bounds))
+            { status = "No visible geometry to frame."; return false; }
+            float aspect = (float)outputWidths[outputPreset] / outputHeights[outputPreset];
+            float tanV = Mathf.Tan(fov * Mathf.Deg2Rad * 0.5f), tanH = tanV * aspect;
+            const float usable = 0.82f; // Keep a border around the framed object.
+            Quaternion inverse = Quaternion.Inverse(Quaternion.Euler(pitch, yaw, 0));
+            float required = MinCameraDistance;
+            foreach (Vector3 corner in BoundsCorners(bounds))
+            {
+                Vector3 local = inverse * (corner - bounds.center);
+                required = Mathf.Max(required, photoCamera.nearClipPlane + 0.1f - local.z);
+                if (orthographic)
+                    required = Mathf.Max(required, Mathf.Max(Mathf.Abs(local.y), Mathf.Abs(local.x) / aspect) / (usable * 0.32f));
+                else
+                    required = Mathf.Max(required, Mathf.Abs(local.y) / (usable * tanV) - local.z,
+                        Mathf.Abs(local.x) / (usable * tanH) - local.z);
+            }
+            if (float.IsNaN(required) || float.IsInfinity(required) || required > MaxCameraDistance)
+            { status = "Object is too large to frame at this scale. Reduce its scale or change camera angle."; return false; }
+            targetX = bounds.center.x; targetHeight = bounds.center.y; targetZ = bounds.center.z;
+            distance = Mathf.Clamp(required, MinCameraDistance, MaxCameraDistance);
+            UpdateCamera();
+            status = "Framed " + root.name + ".";
+            return true;
+        }
+
+        private void PanCamera(Vector2 delta, float viewportHeight)
+        {
+            float unitsPerPixel = (orthographic ? photoCamera.orthographicSize * 2f : 2f * distance *
+                Mathf.Tan(fov * Mathf.Deg2Rad * 0.5f)) / Mathf.Max(1f, viewportHeight);
+            Vector3 shift = (-photoCamera.transform.right * delta.x + photoCamera.transform.up * delta.y) * unitsPerPixel;
+            targetX += shift.x; targetHeight += shift.y; targetZ += shift.z;
+        }
+
         private void HandlePreviewInput()
         {
             var e = Event.current;
             Rect pixels = photoCamera.pixelRect;
             Rect preview = new Rect(pixels.x, Screen.height - pixels.yMax, pixels.width, pixels.height);
-            if (smokeRunning || importing) { orbitDragging = false; return; }
-            if (e.type == EventType.MouseDown && e.button == 1 && preview.Contains(e.mousePosition))
+            if (smokeRunning || importing) { orbitDragging = panDragging = false; return; }
+            if (e.type == EventType.MouseDown && (e.button == 1 || e.button == 2) && preview.Contains(e.mousePosition))
             {
-                orbitDragging = true;
+                orbitDragging = e.button == 1;
+                panDragging = e.button == 2;
                 e.Use();
             }
             else if (e.type == EventType.MouseDrag && e.button == 1 && orbitDragging)
@@ -360,17 +423,22 @@ namespace ChappyStudio
                 pitch = Mathf.Clamp(pitch + e.delta.y * 0.35f, -20f, 75f);
                 e.Use();
             }
-            else if (e.type == EventType.MouseUp && e.button == 1 && orbitDragging)
+            else if (e.type == EventType.MouseDrag && e.button == 2 && panDragging)
             {
-                orbitDragging = false;
+                PanCamera(e.delta, preview.height);
+                e.Use();
+            }
+            else if (e.type == EventType.MouseUp && ((e.button == 1 && orbitDragging) || (e.button == 2 && panDragging)))
+            {
+                orbitDragging = panDragging = false;
                 e.Use();
             }
             else if (e.type == EventType.ScrollWheel && preview.Contains(e.mousePosition))
             {
-                distance = Mathf.Clamp(distance * Mathf.Exp(e.delta.y * 0.08f), 1.5f, 16f);
+                distance = Mathf.Clamp(distance * Mathf.Exp(e.delta.y * 0.08f), MinCameraDistance, MaxCameraDistance);
                 e.Use();
             }
-            else if (e.type == EventType.Ignore || e.type == EventType.MouseLeaveWindow) orbitDragging = false;
+            else if (e.type == EventType.Ignore || e.type == EventType.MouseLeaveWindow) orbitDragging = panDragging = false;
         }
 
         private void OnGUI()
@@ -446,15 +514,21 @@ namespace ChappyStudio
         private void DrawCameraControls()
         {
             GUILayout.Label("CAMERA");
-            GUILayout.Label("Right drag: orbit  |  Wheel: zoom");
+            GUILayout.Label("Right: orbit | Middle: pan | Wheel: zoom");
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Frame room")) FrameObject(roomSlot);
+            if (GUILayout.Button("Frame character")) FrameObject(characterSlot);
+            GUILayout.EndHorizontal();
             yaw = Slider("Orbit", yaw, -180, 180);
             pitch = Slider("Elevation", pitch, -20, 75);
-            distance = Slider("Distance", distance, 1.5f, 16);
-            targetHeight = Slider("Target height", targetHeight, 0, 3.4f);
+            distance = Slider("Distance", distance, MinCameraDistance, Mathf.Max(40f, distance));
+            targetX = Slider("Target X", targetX, Mathf.Min(-15f, targetX), Mathf.Max(15f, targetX));
+            targetHeight = Slider("Target height", targetHeight, Mathf.Min(-5f, targetHeight), Mathf.Max(15f, targetHeight));
+            targetZ = Slider("Target Z", targetZ, Mathf.Min(-15f, targetZ), Mathf.Max(15f, targetZ));
             orthographic = GUILayout.Toggle(orthographic, "Orthographic");
             if (!orthographic) fov = Slider("Field of view", fov, 15, 90);
             if (GUILayout.Button("Reset camera"))
-            { yaw = 22f; pitch = 14f; distance = 7f; targetHeight = 1.15f; fov = 42f; orthographic = false; }
+            { yaw = 22f; pitch = 14f; distance = 7f; targetX = targetZ = 0f; targetHeight = 1.15f; fov = 42f; orthographic = false; }
             GUILayout.Label("LIGHT");
             lightIntensity = Slider("Intensity", lightIntensity, 0, 3);
             lightYaw = Slider("Direction", lightYaw, -180, 180);

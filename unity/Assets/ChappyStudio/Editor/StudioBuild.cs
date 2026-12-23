@@ -216,8 +216,32 @@ namespace ChappyStudio.Editor
             CreateDemoScene();
             var output = Path.GetFullPath(Path.Combine("..", "artifacts", "unity-smoke", Guid.NewGuid().ToString("N")));
             Environment.SetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_FIXTURES", fixtures);
+            Environment.SetEnvironmentVariable("CHAPPY_STUDIO_LOCAL_ROOM", null);
             Environment.SetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_OUTPUT", output);
             Debug.Log("Phase 0 smoke report will be written to " + output);
+            EditorApplication.isPlaying = true;
+        }
+
+        [MenuItem("Chappy Studio/Run local room smoke check...")]
+        public static void RunLocalRoomSmokeChecks()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            if (typeof(StudioRuntime).GetMethod("RunLocalRoomSmoke", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic) == null)
+            {
+                EditorUtility.DisplayDialog("Local room script not compiled", "Refresh/import scripts before retrying.", "OK");
+                return;
+            }
+            string privateRoot = Path.GetFullPath(Path.Combine("..", "private-assets"));
+            Directory.CreateDirectory(privateRoot);
+            string path = EditorUtility.OpenFilePanel("Choose a local room GLB", privateRoot, "glb");
+            if (string.IsNullOrEmpty(path)) return;
+            CreateDemoScene();
+            string output = Path.Combine(privateRoot, "room-smoke", Guid.NewGuid().ToString("N"));
+            Environment.SetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_FIXTURES", null);
+            Environment.SetEnvironmentVariable("CHAPPY_STUDIO_LOCAL_ROOM", path);
+            Environment.SetEnvironmentVariable("CHAPPY_STUDIO_SMOKE_OUTPUT", output);
+            Debug.Log("Private room smoke report will be written to " + output);
             EditorApplication.isPlaying = true;
         }
     }

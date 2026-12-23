@@ -24,6 +24,10 @@ namespace ChappyStudio
         private int boneIndex;
         private int selectedSlot = 1;
         private bool importing;
+        private bool smokeRunning, orbitDragging;
+        private int workflowTab;
+        private string boneFilter = "";
+        private Vector2 boneScroll;
         private string roomPath = "", characterPath = "", status = "Demo ready. Load your own local GLB / VRM files.";
         private string lastCapture = "";
         private Vector2 scroll;
@@ -322,8 +326,12 @@ namespace ChappyStudio
 
         private float Slider(string label, float value, float min, float max)
         {
-            GUILayout.Label(label + "  " + value.ToString("0.0"));
-            return GUILayout.HorizontalSlider(value, min, max);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label, GUILayout.Width(94));
+            value = GUILayout.HorizontalSlider(value, min, max, GUILayout.ExpandWidth(true));
+            GUILayout.Label(value.ToString("0.0"), GUILayout.Width(40));
+            GUILayout.EndHorizontal();
+            return value;
         }
 
         private Vector3 VectorSliders(string label, Vector3 value, float min, float max)
@@ -335,21 +343,73 @@ namespace ChappyStudio
             return value;
         }
 
+        private void HandlePreviewInput()
+        {
+            var e = Event.current;
+            Rect pixels = photoCamera.pixelRect;
+            Rect preview = new Rect(pixels.x, Screen.height - pixels.yMax, pixels.width, pixels.height);
+            if (smokeRunning || importing) { orbitDragging = false; return; }
+            if (e.type == EventType.MouseDown && e.button == 1 && preview.Contains(e.mousePosition))
+            {
+                orbitDragging = true;
+                e.Use();
+            }
+            else if (e.type == EventType.MouseDrag && e.button == 1 && orbitDragging)
+            {
+                yaw = Mathf.Repeat(yaw + e.delta.x * 0.35f + 180f, 360f) - 180f;
+                pitch = Mathf.Clamp(pitch + e.delta.y * 0.35f, -20f, 75f);
+                e.Use();
+            }
+            else if (e.type == EventType.MouseUp && e.button == 1 && orbitDragging)
+            {
+                orbitDragging = false;
+                e.Use();
+            }
+            else if (e.type == EventType.ScrollWheel && preview.Contains(e.mousePosition))
+            {
+                distance = Mathf.Clamp(distance * Mathf.Exp(e.delta.y * 0.08f), 1.5f, 16f);
+                e.Use();
+            }
+            else if (e.type == EventType.Ignore || e.type == EventType.MouseLeaveWindow) orbitDragging = false;
+        }
+
         private void OnGUI()
         {
             if (photoCamera == null) return;
+            HandlePreviewInput();
             float width = Mathf.Min(320f, Screen.width * 0.43f);
             GUILayout.BeginArea(new Rect(0, 0, width, Screen.height), GUI.skin.box);
-            GUILayout.Label("CHAPPY 3D STUDIO — PHASE 0");
+            GUILayout.Label("CHAPPY 3D STUDIO");
+            GUI.enabled = !smokeRunning && !importing;
+            int nextTab = GUILayout.Toolbar(workflowTab, new[] { "Scene", "Pose", "Camera", "Photo" });
+            if (nextTab != workflowTab) { workflowTab = nextTab; scroll = Vector2.zero; }
             scroll = GUILayout.BeginScrollView(scroll);
-            GUILayout.Label("ROOM  /  GLB");
-            roomPath = GUILayout.TextField(roomPath);
-            GUI.enabled = !importing;
-            if (GUILayout.Button("Replace room")) _ = LoadModel(roomPath, false);
-            GUILayout.Label("CHARACTER  /  VRM or rigged GLB");
-            characterPath = GUILayout.TextField(characterPath);
-            if (GUILayout.Button("Replace character")) _ = LoadModel(characterPath, true);
+            if (workflowTab == 0) DrawSceneControls();
+            else if (workflowTab == 1) DrawPoseControls();
+            else if (workflowTab == 2) DrawCameraControls();
+            else DrawPhotoControls();
+            GUILayout.EndScrollView();
             GUI.enabled = true;
+            GUILayout.Label(status, new GUIStyle(GUI.skin.label) { wordWrap = true });
+            GUILayout.EndArea();
+        }
+
+        private void DrawSceneControls()
+        {
+            GUILayout.Label("ROOM  /  GLB");
+            GUILayout.Label(loadedRoom != null ? loadedRoom.name : "No room");
+            roomPath = GUILayout.TextField(roomPath);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Choose GLB...")) BrowseAndLoad(false);
+            if (GUILayout.Button("Load path")) _ = LoadModel(roomPath, false);
+            GUILayout.EndHorizontal();
+            GUILayout.Label("CHARACTER  /  VRM or rigged GLB");
+            GUILayout.Label(loadedCharacter != null ? loadedCharacter.name : "No character");
+            characterPath = GUILayout.TextField(characterPath);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Choose model...")) BrowseAndLoad(true);
+            if (GUILayout.Button("Load path")) _ = LoadModel(characterPath, true);
+            GUILayout.EndHorizontal();
             GUILayout.Space(8);
             selectedSlot = GUILayout.Toolbar(selectedSlot, new[] { "Room", "Character" });
             Transform slot = selectedSlot == 0 ? roomSlot.transform : characterSlot.transform;
@@ -362,44 +422,63 @@ namespace ChappyStudio
             float scale = Slider("Scale", slot.localScale.x, 0.1f, 4f);
             slot.localScale = Vector3.one * scale;
             if (GUILayout.Button("Reset placement")) { slot.localPosition = Vector3.zero; slot.localRotation = Quaternion.identity; slot.localScale = Vector3.one; }
+        }
 
-            if (selectedSlot == 1 && bones.Count > 0)
+        private void DrawPoseControls()
+        {
+            GUILayout.Label("CHARACTER POSE");
+            if (bones.Count == 0) { GUILayout.Label("Load a rigged character to edit its pose."); return; }
+            GUILayout.Label("Find joint by name");
+            boneFilter = GUILayout.TextField(boneFilter);
+            boneScroll = GUILayout.BeginScrollView(boneScroll, GUILayout.Height(148));
+            for (int i = 0; i < bones.Count; i++)
             {
-                GUILayout.Space(8);
-                GUILayout.Label("POSE / LOCAL JOINT ROTATION");
-                GUILayout.BeginHorizontal();
-                if (GUILayout.Button("<")) boneIndex = (boneIndex + bones.Count - 1) % bones.Count;
-                GUILayout.Label(bones[boneIndex] == null ? "(missing)" : bones[boneIndex].name);
-                if (GUILayout.Button(">")) boneIndex = (boneIndex + 1) % bones.Count;
-                GUILayout.EndHorizontal();
-                GUILayout.Label((boneIndex + 1) + " / " + bones.Count);
-                poseAngles[boneIndex] = VectorSliders("Rest-relative angle", poseAngles[boneIndex], -120, 120);
-                if (GUILayout.Button("Reset joint")) poseAngles[boneIndex] = Vector3.zero;
-                if (GUILayout.Button("Reset pose")) for (int i = 0; i < poseAngles.Count; i++) poseAngles[i] = Vector3.zero;
+                if (bones[i] == null || bones[i].name.IndexOf(boneFilter, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (GUILayout.Toggle(i == boneIndex, bones[i].name, GUI.skin.button)) boneIndex = i;
             }
+            GUILayout.EndScrollView();
+            GUILayout.Label("Selected: " + (bones[boneIndex] != null ? bones[boneIndex].name : "(missing)"));
+            poseAngles[boneIndex] = VectorSliders("Rest-relative angle", poseAngles[boneIndex], -120, 120);
+            if (GUILayout.Button("Reset joint")) poseAngles[boneIndex] = Vector3.zero;
+            if (GUILayout.Button("Reset pose")) for (int i = 0; i < poseAngles.Count; i++) poseAngles[i] = Vector3.zero;
+        }
 
-            GUILayout.Space(8);
+        private void DrawCameraControls()
+        {
             GUILayout.Label("CAMERA");
+            GUILayout.Label("Right drag: orbit  |  Wheel: zoom");
             yaw = Slider("Orbit", yaw, -180, 180);
             pitch = Slider("Elevation", pitch, -20, 75);
             distance = Slider("Distance", distance, 1.5f, 16);
             targetHeight = Slider("Target height", targetHeight, 0, 3.4f);
             orthographic = GUILayout.Toggle(orthographic, "Orthographic");
             if (!orthographic) fov = Slider("Field of view", fov, 15, 90);
+            if (GUILayout.Button("Reset camera"))
+            { yaw = 22f; pitch = 14f; distance = 7f; targetHeight = 1.15f; fov = 42f; orthographic = false; }
             GUILayout.Label("LIGHT");
             lightIntensity = Slider("Intensity", lightIntensity, 0, 3);
             lightYaw = Slider("Direction", lightYaw, -180, 180);
-            GUILayout.Space(8);
+        }
+
+        private void DrawPhotoControls()
+        {
             GUILayout.Label("PHOTO");
             outputPreset = GUILayout.SelectionGrid(outputPreset, outputLabels, 2);
             transparent = GUILayout.Toggle(transparent, "Transparent sky (hide room for character cutout)");
-            GUI.enabled = !importing;
             if (GUILayout.Button("Capture PNG", GUILayout.Height(36))) { UpdateCamera(); Capture(); }
-            GUI.enabled = true;
-            GUILayout.Label(status);
             if (!string.IsNullOrEmpty(lastCapture)) GUILayout.TextField(lastCapture);
-            GUILayout.EndScrollView();
-            GUILayout.EndArea();
+        }
+
+        private void BrowseAndLoad(bool character)
+        {
+            try
+            {
+                string path = StudioFilePicker.ChooseModel(character);
+                if (string.IsNullOrEmpty(path)) return;
+                if (character) characterPath = path; else roomPath = path;
+                _ = LoadModel(path, character);
+            }
+            catch (Exception ex) { status = "Could not open file picker: " + ex.Message; }
         }
 
         private void OnDestroy()

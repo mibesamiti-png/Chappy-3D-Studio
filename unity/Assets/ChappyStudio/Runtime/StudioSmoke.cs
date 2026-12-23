@@ -42,7 +42,10 @@ namespace ChappyStudio
             }
             else if (string.IsNullOrEmpty(fixtures) || string.IsNullOrEmpty(output)) return;
 
-            int code = await RunSmoke(fixtures, output);
+            smokeRunning = true;
+            int code;
+            try { code = await RunSmoke(fixtures, output); }
+            finally { smokeRunning = false; }
             if (cli >= 0 && !Application.isEditor) Application.Quit(code);
         }
 

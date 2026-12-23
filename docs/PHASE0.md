@@ -1,6 +1,6 @@
 # Phase 0 — minimal shooting vertical slice
 
-Status as of 2026-12-23: **Unity Editor opened and initial scripts compiled; runtime smoke pending**, not a verified player release.
+Status as of 2026-12-23: **Unity Editor opened, initial demo scene visibly running; full runtime smoke pending**, not a verified player release.
 
 ## Implementation
 
@@ -38,12 +38,12 @@ For a built Windows player, pass two quoted absolute paths (the output directory
 
 The player exits with 0 on PASS, 1 on failed checks, or 2 for missing arguments. A real graphics device is required; `-nographics` cannot validate rendered PNGs. Verify both the report and the images. The smoke test does not establish visual material/scale/orientation fidelity or VRM compatibility; those still require representative local assets and inspection.
 
-The prototype uses a simple English IMGUI for the first runtime test; Japanese UI, native file picker, multiple characters, separate editing view, IK, expressions, save/reopen, and custom cameras are later work.
+The prototype uses a simple English IMGUI with Scene, Pose, Camera and Photo tabs. Scene supports file selection (Editor picker or Windows player native dialog) and manual paths; Pose supports searching joint names; the preview supports right-drag orbit and mouse-wheel zoom. These new controls are compile-verified but still need direct interaction in Unity. Japanese UI, multiple characters, separate editing view, IK, expressions, save/reopen, and custom cameras are later work.
 
 ## Manual acceptance checklist (Unity)
 All entries are pending until actual Unity runtime evidence is obtained.
 
-- [ ] Start demo and see original room and mannequin.
+- [x] Start demo and see original room and mannequin (interactive Editor screenshot on 2026-12-23).
 - [ ] Independently move, rotate, scale and hide room vs character.
 - [ ] Load fixture room GLB; room materials, scale and orientation appear correct.
 - [ ] Load fixture rigged character GLB, select a real joint, edit and reset its local pose.
@@ -58,9 +58,10 @@ All entries are pending until actual Unity runtime evidence is obtained.
 - Unity executable version identified: 2022.3.22f1, Windows standalone build support installed.
 - Initial batch project creation exited 1 because no active license was available. The user then activated Unity Personal and opened the project in the interactive Editor; package restoration succeeded.
 - Initial Editor compilation failed with two CS0012 diagnostics (`IAwaitCaller` belongs to `UniGLTF.Utils`). The explicit runtime assembly references fixed it; the user reported reopening successfully, and Unity produced `Library/ScriptAssemblies/ChappyStudio.Runtime.dll`.
-- The new smoke source and Editor menu compiled successfully using the Unity 2022.3.22f1 bundled Roslyn compiler and the actual Unity-generated Bee response files (both exit 0; outputs directed outside the Editor cache). This is compile evidence, not Play mode evidence.
+- The initial room/mannequin rendered in interactive Editor Play mode. The first attempted smoke run did **not** execute: Editor.log explicitly reported an invalid 33-character GUID in `StudioSmoke.cs.meta`, so Unity ignored that source despite an earlier direct compiler probe.
+- Corrected the metadata to 32 hexadecimal characters with a MonoImporter section; added an Editor preflight that refuses to enter Play mode if the smoke method is absent from the compiled runtime assembly, and a CI metadata validator. Direct probes of the updated runtime and Editor menu with Unity 2022.3.22f1's bundled Roslyn and Unity-generated Bee references both exited 0. Metadata check passes locally. This doesn't establish that the refreshed Editor ingested the corrected script yet.
 - A fresh unattended Windows build attempt still exited 199 after a 60-second IPC timeout communicating with the licensing client. This is distinct from the working interactive Editor license. The Windows player build is not verified.
-- Real Editor Play-mode smoke execution, PNG rendering, player build/run and VRM import are pending. No passing smoke report has been produced yet.
+- Full Editor Play-mode smoke execution, PNG rendering, player build/run and VRM import are pending. No passing smoke report has been produced yet.
 - No private asset or authentication token is committed. CI Unity licensing should be authorized separately; do not store credentials in files.
 
 ## References

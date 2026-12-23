@@ -64,6 +64,13 @@ namespace ChappyStudio.Editor
         public static void RunSmokeChecks()
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+            // A direct compiler probe is not sufficient if Unity ignored a script asset.
+            if (typeof(StudioRuntime).GetMethod("RunSmoke", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic) == null)
+            {
+                EditorUtility.DisplayDialog("Smoke script not compiled", "StudioSmoke.cs is missing from the Unity runtime assembly. Refresh/import scripts before retrying.", "OK");
+                return;
+            }
             var fixtures = Path.GetFullPath(Path.Combine("..", "artifacts", "fixtures"));
             if (!File.Exists(Path.Combine(fixtures, "studio-room.glb")) ||
                 !File.Exists(Path.Combine(fixtures, "studio-robot.glb")))

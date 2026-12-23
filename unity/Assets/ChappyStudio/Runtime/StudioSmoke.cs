@@ -106,10 +106,32 @@ namespace ChappyStudio
                 Vector3[] after = SampleSkin(renderers);
                 Check(report, before.Length > 0 && before.Length == after.Length &&
                     before.Where((p, i) => (p - after[i]).sqrMagnitude > 0.000001f).Any(), "skinned geometry moved");
+                string presetPath = SavePosePreset("Synthetic robot test pose", Path.Combine(output, "pose-presets"));
+                Check(report, File.Exists(presetPath) && ReadPosePreset(presetPath).bones.Length == bones.Count, "pose preset written and parsed");
                 poseAngles[joint] = Vector3.zero;
                 ApplyPose();
                 Check(report, Quaternion.Angle(bones[joint].localRotation, restRotations[joint]) < 0.1f,
                     "rest-relative pose reset");
+
+                LoadPosePreset(presetPath);
+                Check(report, poseAngles[joint] == new Vector3(0, 0, 35) &&
+                    Quaternion.Angle(bones[joint].localRotation, restRotations[joint]) > 30f, "saved pose restored");
+                var badPreset = ReadPosePreset(presetPath);
+                badPreset.bones[0].id += "/not-the-same-rig";
+                string badPath = Path.Combine(output, "pose-presets", "incompatible.json");
+                File.WriteAllText(badPath, JsonUtility.ToJson(badPreset, true));
+                var priorAngles = poseAngles.ToArray();
+                bool rejected = false;
+                try { LoadPosePreset(badPath); }
+                catch (InvalidOperationException ex) { rejected = ex.Message.StartsWith("Skeleton does not match"); }
+                Check(report, rejected && poseAngles.SequenceEqual(priorAngles), "incompatible preset rejected without altering current pose");
+
+                await LoadModel(characterPath, true);
+                Check(report, loadedCharacter != character && loadedRoom == room, "reimported character keeps room");
+                character = loadedCharacter;
+                joint = bones.FindIndex(b => b.name == "LeftUpperArm");
+                LoadPosePreset(presetPath);
+                Check(report, joint >= 0 && poseAngles[joint] == new Vector3(0, 0, 35), "saved pose restored after model reimport");
 
                 await LoadModel(roomPath, true);
                 Check(report, loadedCharacter == character && loadedRoom == room && status.StartsWith("Import failed:"),

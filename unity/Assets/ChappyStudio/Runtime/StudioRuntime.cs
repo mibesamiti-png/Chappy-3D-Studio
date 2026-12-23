@@ -166,6 +166,8 @@ namespace ChappyStudio
                 poseAngles.Add(Vector3.zero);
             }
             boneIndex = 0;
+            boneFilter = "";
+            boneScroll = Vector2.zero;
         }
 
         private static List<Transform> FindSkinBones(GameObject root)
@@ -509,6 +511,7 @@ namespace ChappyStudio
             poseAngles[boneIndex] = VectorSliders("Rest-relative angle", poseAngles[boneIndex], -120, 120);
             if (GUILayout.Button("Reset joint")) poseAngles[boneIndex] = Vector3.zero;
             if (GUILayout.Button("Reset pose")) for (int i = 0; i < poseAngles.Count; i++) poseAngles[i] = Vector3.zero;
+            DrawPosePresetControls();
         }
 
         private void DrawCameraControls()
